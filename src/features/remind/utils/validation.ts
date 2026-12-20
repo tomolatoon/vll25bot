@@ -1,5 +1,6 @@
 import type { Reminder } from "@db/types";
 import { parseFutureDateTime } from "@lib/parser/date-parser";
+import { CHANGE_MESSAGE_PREVIEW_LENGTH } from "../constants";
 import { reminderService } from "../services/reminder-service"; // シングルトンインスタンス
 
 export type ValidationResult =
@@ -77,7 +78,12 @@ export function buildChangesArray(updates: {
     const changes: string[] = [];
 
     if (updates.message) {
-        changes.push(`📝 メッセージ: ${updates.message}`);
+        // Embed の field は1024文字までなので、本文は短く切り詰める
+        const preview =
+            updates.message.length > CHANGE_MESSAGE_PREVIEW_LENGTH
+                ? `${updates.message.substring(0, CHANGE_MESSAGE_PREVIEW_LENGTH)}...`
+                : updates.message;
+        changes.push(`📝 メッセージ: ${preview}`);
     }
 
     if (updates.remindAt) {

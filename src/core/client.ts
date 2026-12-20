@@ -24,6 +24,8 @@ export class CustomClient extends Client {
                 GatewayIntentBits.MessageContent,
             ],
             partials: [Partials.Message, Partials.Reaction, Partials.Channel],
+            // 入力をそのまま返す応答で @everyone やロールに通知が飛ばないよう、既定ではユーザーだけを許可する
+            allowedMentions: { parse: ["users"] },
         });
 
         this.registry = new Registry();

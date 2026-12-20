@@ -325,7 +325,11 @@ export class ReminderService {
                 fresh.channelId,
             )) as TextChannel | null;
             if (channel) {
-                await channel.send(fresh.message);
+                // メンションは登録時と編集時に validateDestination で確認済みのため、すべて通知する
+                await channel.send({
+                    content: fresh.message,
+                    allowedMentions: { parse: ["users", "roles", "everyone"] },
+                });
                 logger.info(
                     `📤 リマインダー送信: ${fresh.id} -> #${channel.name}`,
                 );
