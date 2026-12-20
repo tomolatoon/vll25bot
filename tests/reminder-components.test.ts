@@ -61,6 +61,20 @@ describe("リマインダーの表示", () => {
         expect(input.label).toBe("メッセージ（2000文字に切り詰めています）");
     });
 
+    test("切り詰めても絵文字のサロゲートペアを分けない", () => {
+        // 2000番目の要素が絵文字の上位サロゲートになる本文
+        const input = messageInputOf(
+            buildEditReminderModal("id", `${"あ".repeat(1999)}😀😀`),
+        );
+        expect(input.value).toBe("あ".repeat(1999));
+    });
+
+    test("変更内容の切り詰めでも絵文字のサロゲートペアを分けない", () => {
+        expect(
+            buildChangesArray({ message: `${"あ".repeat(199)}😀😀` }),
+        ).toEqual([`📝 メッセージ: ${"あ".repeat(199)}...`]);
+    });
+
     test("2000文字以内の本文はそのまま表示する", () => {
         const input = messageInputOf(buildEditReminderModal("id", "本文"));
         expect(input.value).toBe("本文");

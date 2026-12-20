@@ -33,7 +33,11 @@ function setupGuild(): Guild {
     });
 }
 
-function reminderOf(id: string, channelId: string, guildId = "guild"): Reminder {
+function reminderOf(
+    id: string,
+    channelId: string,
+    guildId = "guild",
+): Reminder {
     return {
         id,
         channelId,

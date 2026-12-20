@@ -126,6 +126,19 @@ export class CustomClient extends Client {
                             replyError,
                         );
                     }
+                } else if (interaction.isRepliable()) {
+                    // 応答を保留済み・送信済みのときは元のメッセージを書き換えず、本人だけに知らせる
+                    try {
+                        await interaction.followUp({
+                            content: "エラーが発生しました。",
+                            flags: MessageFlags.Ephemeral,
+                        });
+                    } catch (replyError) {
+                        logger.error(
+                            "❌ エラーメッセージの送信にも失敗しました:",
+                            replyError,
+                        );
+                    }
                 }
             }
         });

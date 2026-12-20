@@ -8,6 +8,7 @@ import {
     MODAL_ID_REMIND_EDIT,
     REMINDER_MESSAGE_MAX_LENGTH,
 } from "../constants";
+import { truncateText } from "../utils/text";
 
 /**
  * リマインダー編集用のモーダルを生成する
@@ -31,7 +32,7 @@ export function buildEditReminderModal(
         )
         .setStyle(TextInputStyle.Paragraph)
         .setMaxLength(REMINDER_MESSAGE_MAX_LENGTH)
-        .setValue(initialMessage.substring(0, REMINDER_MESSAGE_MAX_LENGTH))
+        .setValue(truncateText(initialMessage, REMINDER_MESSAGE_MAX_LENGTH))
         .setRequired(true);
 
     const datetimeInput = new TextInputBuilder()
