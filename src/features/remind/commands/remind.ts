@@ -3,11 +3,11 @@ import {
     type ChatInputCommandInteraction,
     SlashCommandBuilder,
 } from "discord.js";
-import add from "./add";
-import cancel from "./cancel";
-import list from "./list";
-import modify from "./modify";
-import show from "./show";
+import add from "../subcommands/add";
+import cancel from "../subcommands/cancel";
+import list from "../subcommands/list";
+import modify from "../subcommands/modify";
+import show from "../subcommands/show";
 
 const data = new SlashCommandBuilder()
     .setName("remind")

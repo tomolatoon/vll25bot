@@ -92,6 +92,7 @@ const main = async () => {
         }
     } catch (error) {
         logger.error("❌ 登録失敗:", error);
+        process.exitCode = 1;
     }
 };
 
