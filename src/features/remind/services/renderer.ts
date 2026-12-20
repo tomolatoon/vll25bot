@@ -1,5 +1,7 @@
+import type { Reminder } from "@db/types";
 import type {
     ActionRowBuilder,
+    GuildMember,
     MessageActionRowComponentBuilder,
 } from "discord.js";
 import {
@@ -16,18 +18,34 @@ import {
     getPageItems,
     getTotalPages,
 } from "../utils/list";
+import { filterVisibleReminders } from "../utils/visibility";
+
+/**
+ * 一覧に表示するリマインダーを返す
+ * @precondition viewer は一覧を開いたサーバーのメンバーで、情報が最新である
+ * @postcondition state の条件で絞り込んで並べたうえで、viewer が閲覧できるものだけを返す
+ */
+export async function getListReminders(
+    viewer: GuildMember,
+    state: ListState,
+): Promise<Reminder[]> {
+    const allReminders = await reminderService.getByGuild(viewer.guild.id);
+    return filterVisibleReminders(
+        filterAndSortReminders(allReminders, state),
+        viewer,
+    );
+}
 
 /**
  * リマインダー一覧の描画用データ（Embedとコンポーネント）を構築する
  * 責務: データ取得、フィルタリング、ページ調整、UI構築
  */
 export async function buildReminderListView(
-    guildId: string,
+    viewer: GuildMember,
     state: ListState,
     selectedId?: string,
 ) {
-    const allReminders = await reminderService.getByGuild(guildId);
-    const filtered = filterAndSortReminders(allReminders, state);
+    const filtered = await getListReminders(viewer, state);
     const totalPages = getTotalPages(filtered.length);
 
     // ページ範囲外の場合は丸める

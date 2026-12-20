@@ -8,7 +8,7 @@ export const listSelectHandler: SelectMenuHandler = {
     idPrefix: LIST_SELECT_PREFIX,
     type: "SELECT",
     async execute(interaction: AnySelectMenuInteraction) {
-        if (!interaction.guildId) return;
+        if (!interaction.inCachedGuild()) return;
 
         // 文字列セレクトメニューであることを確認
         if (!interaction.isStringSelectMenu()) return;
@@ -24,7 +24,7 @@ export const listSelectHandler: SelectMenuHandler = {
 
         // UIを更新
         const { embed, components } = await buildReminderListView(
-            interaction.guildId,
+            interaction.member,
             state,
             selectedId,
         );

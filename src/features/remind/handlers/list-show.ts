@@ -5,12 +5,13 @@ import { buildReminderDetailEmbed } from "../components/embeds";
 import { LIST_SHOW_PREFIX } from "../constants";
 import { reminderService } from "../services/reminder-service";
 import { decodeState } from "../utils/list";
+import { checkReminderAccess } from "../utils/visibility";
 
 export const listShowHandler: ButtonHandler = {
     idPrefix: LIST_SHOW_PREFIX,
     type: "BUTTON",
     async execute(interaction: ButtonInteraction) {
-        if (!interaction.guildId) return;
+        if (!interaction.inCachedGuild()) return;
 
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const { selectedId } = decodeState(
@@ -21,7 +22,12 @@ export const listShowHandler: ButtonHandler = {
 
         if (selectedId) {
             const reminder = await reminderService.getReminderById(selectedId);
-            if (reminder) {
+            // 閲覧できないものは、存在しないときと同じ文で断る
+            if (
+                reminder &&
+                (await checkReminderAccess(reminder, interaction.member)) ===
+                    "visible"
+            ) {
                 await interaction.editReply({
                     embeds: [buildReminderDetailEmbed(reminder)],
                     components: [buildReminderButtons(reminder.id)],

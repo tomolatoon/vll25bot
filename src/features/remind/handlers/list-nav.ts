@@ -8,7 +8,7 @@ export const listNavHandler: ButtonHandler = {
     idPrefix: LIST_NAV_CATCH_ALL_PREFIX,
     type: "BUTTON",
     async execute(interaction: ButtonInteraction) {
-        if (!interaction.guildId) return;
+        if (!interaction.inCachedGuild()) return;
         await interaction.deferUpdate();
 
         const { state } = decodeState(
@@ -20,7 +20,7 @@ export const listNavHandler: ButtonHandler = {
         const nextState = getNextState(state, interaction.customId);
 
         const { embed, components } = await buildReminderListView(
-            interaction.guildId,
+            interaction.member,
             nextState,
         );
 

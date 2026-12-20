@@ -7,18 +7,14 @@ import {
     TextInputStyle,
 } from "discord.js";
 import { LIST_NAV_PAGE_PREFIX, LIST_PAGE_JUMP_PREFIX } from "../constants";
-import { reminderService } from "../services/reminder-service";
-import {
-    decodeState,
-    filterAndSortReminders,
-    getTotalPages,
-} from "../utils/list";
+import { getListReminders } from "../services/renderer";
+import { decodeState, getTotalPages } from "../utils/list";
 
 export const listPageHandler: ButtonHandler = {
     idPrefix: LIST_NAV_PAGE_PREFIX,
     type: "BUTTON",
     async execute(interaction: ButtonInteraction) {
-        if (!interaction.guildId) return;
+        if (!interaction.inCachedGuild()) return;
 
         // Modal表示は defer できないのでそのまま
         const { state } = decodeState(
@@ -31,12 +27,9 @@ export const listPageHandler: ButtonHandler = {
             "",
         );
 
-        // ページ数計算のためにリマインダーを取得
-        const allReminders = await reminderService.getByGuild(
-            interaction.guildId,
-        );
-        const filtered = filterAndSortReminders(allReminders, state);
-        const totalPages = getTotalPages(filtered.length);
+        // ページ数は一覧と同じく、閲覧できるリマインダーだけで数える
+        const visible = await getListReminders(interaction.member, state);
+        const totalPages = getTotalPages(visible.length);
 
         const modal = new ModalBuilder()
             .setCustomId(`${LIST_PAGE_JUMP_PREFIX}:${encodedState}`)

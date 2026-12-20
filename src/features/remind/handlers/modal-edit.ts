@@ -27,6 +27,7 @@ const editModalHandler: ModalHandler = {
         const ownerValidation = await validateReminderForUpdate(
             reminderId,
             interaction.user.id,
+            interaction.guildId ?? undefined,
         );
         if (!ownerValidation.success) {
             await interaction.editReply({
