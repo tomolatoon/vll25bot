@@ -127,7 +127,7 @@ function moveRemindersToChannel(
 │                             4. 更新実行 ❌                   │
 │                                UPDATE ... WHERE id=123      │
 │                                AND version=0  ← 一致しない！│
-│                                → ConcurrencyError           │
+│                                → 競合として断る             │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -142,111 +142,41 @@ CREATE TABLE reminders (
 );
 ```
 
-#### Repository 層
+#### 画面を開いた時点の version を渡す
 
-**ファイル**: `src/db/repositories/reminder-repository.ts`
+編集モーダルの customId に、開いた時点の `version` を入れます。
 
-```typescript
-update(id: string, data: Partial<ReminderData>): Reminder | null {
-    // 更新前のデータを取得（現在の version を確認）
-    const existing = this.findById(id);
-    if (!existing) return null;
-
-    const entries = Object.entries(data).filter(([, value]) => value !== undefined);
-    if (entries.length === 0) return existing;
-
-    // version を自動インクリメント
-    const assignments = entries.map(([key]) => `${key} = ?`);
-    assignments.push("version = version + 1");
-
-    // WHERE 句で現在の version を確認（楽観的ロック）
-    const result = this.db
-        .query(`UPDATE reminders SET ${assignments.join(", ")} WHERE id = ? AND version = ?`)
-        .run(...entries.map(([, value]) => value), id, existing.version);
-
-    // 更新行数が 0 = version が一致しない = 競合発生
-    if (result.changes === 0) {
-        throw new ConcurrencyError("リマインダーが他のユーザーによって更新されました。");
-    }
-    return { ...existing, ...Object.fromEntries(entries), version: existing.version + 1 };
-}
+```
+remind_edit_modal:<リマインダーの ID>:<version>
 ```
 
-> 現在の `update()` は、読み込みと書き込みの間にほかの処理が割り込めないため、競合はほとんど起きません。
-> 画面で読んだときの `version` を渡して競合を検出する API は、第4段階で加えます。
+`version` のない古いモーダルが送信されたら、何も変えずに、開き直すように返答します。
 
-#### Service 層
+#### Service 層で照合する
 
 **ファイル**: `src/features/remind/services/reminder-service.ts`
 
 ```typescript
-import { ConcurrencyError } from "@db/errors";
-
-public async update(
-    id: string,
-    updates: Partial<ReminderData>,
-): Promise<Reminder | null> {
-    try {
-        const existing = this.repository.findById(id);
-        if (!existing) return null;
-
-        // ... バリデーション ...
-
-        const updated = this.repository.update(id, updates);
-        return updated;
-    } catch (error) {
-        // 楽観的ロック競合エラーは呼び出し元で処理するため再スロー
-        if (error instanceof ConcurrencyError) {
-            logger.warn(`⚠️ 競合検出: ${id}`);
-            throw error;
-        }
-        logger.error("更新失敗:", error);
-        return null;
-    }
+const result = await reminderService.edit(
+    actorOf(interaction),
+    reminderId,
+    { message: newMessage, remindAt },
+    expectedVersion,
+);
+if (!result.ok) {
+    // 競合していれば result.reason は "conflict"
+    await interaction.editReply({ content: `❌ ${describeFailure(result.reason)}` });
+    return;
 }
 ```
 
-#### Handler 層（UI）
+- `edit()` は現在の `version` が `expectedVersion` と違えば `conflict` を返し、何も変えません。
+- `expectedVersion` を省略すると照合しません。画面を開いて待つ時間がない `/remind modify` では省略します。
+- `version` は内容を編集したときにだけ増えます。送信、再送の予約、登録メッセージの場所の保存では増えないので、編集画面を開いている間に再送待ちになっても競合にはなりません。
 
-**ファイル**: `src/features/remind/handlers/modal-edit.ts`
+#### Repository 層
 
-```typescript
-import { ConcurrencyError } from "@db/errors";
-
-try {
-    const updated = await reminderService.update(reminderId, {
-        message: newMessage,
-        remindAt: dateValidation.date?.getTime(),
-    });
-
-    if (!updated) {
-        await interaction.reply({
-            content: "❌ 更新に失敗しました",
-            flags: MessageFlags.Ephemeral,
-        });
-        return;
-    }
-
-    await interaction.reply({
-        content: "✅ 更新しました",
-        flags: MessageFlags.Ephemeral,
-    });
-} catch (error) {
-    // 楽観的ロック競合エラー
-    if (error instanceof ConcurrencyError) {
-        await interaction.reply({
-            content: "⚠️ このリマインダーは他のユーザーによって更新されました。\n最新のデータを確認してから再度編集してください。",
-            flags: MessageFlags.Ephemeral,
-        });
-        return;
-    }
-    // その他のエラー
-    await interaction.reply({
-        content: "❌ 予期しないエラーが発生しました。",
-        flags: MessageFlags.Ephemeral,
-    });
-}
-```
+`update()` は読み込みと書き込みを続けて行い、`WHERE id = ? AND version = ?` で更新します。1つのプロセスの中では途中にほかの処理が割り込まないため、ここで競合することはほとんどありません。別のプロセスが書き換えた場合などに更新した行が0件になると `ConcurrencyError` を投げ、`edit()` がそれを `conflict` に変えます。
 
 ### 楽観的ロックのメリット
 
@@ -268,7 +198,7 @@ vll25bot のような Discord Bot では、同じリマインダーを複数ユ�
 
 ### 楽観的ロックのテスト例
 
-version を渡す更新の API（第4段階）を加えるときに、`tests/` にテストを書きます。
+`tests/reminder-service.test.ts` の「開いたあとに変わったリマインダーは上書きしない」を参照してください。
 
 ### トランザクションのテスト例
 
@@ -320,7 +250,7 @@ test("トランザクション: エラー時にロールバック", () => {
 
 ### エラーハンドリング
 
-- ✅ `ConcurrencyError` は必ず Handler 層でキャッチしてユーザーに通知
+- ✅ 競合は `Result` の `conflict` で受け取り、`describeFailure()` でユーザーに見せる文に変える
 - ✅ エラーメッセージは具体的に（「更新済み」「再読み込みが必要」など）
 - ✅ ログには競合の詳細を記録（デバッグ用）
 

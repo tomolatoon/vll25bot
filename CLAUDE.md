@@ -110,7 +110,8 @@ Line 2`;
 | --- | --- |
 | Unexpected errors | Throw **Exceptions** |
 | "Not found" in repositories | Return `T \| null` |
-| Top-level commands | Wrap in `try-catch`, reply to user gracefully |
+| Expected failures in services | Return `Result<T>` with a reason (do NOT throw) |
+| Commands / handlers | Do NOT wrap in `try-catch`. `src/core/client.ts` logs the exception and notifies the user |
 
 ### Contract Programming
 
@@ -167,35 +168,35 @@ if (!reminderId) return;
 
 ### Handler Validation Pattern
 
-Handlers operating on user-owned resources MUST use shared validation utilities — never re-implement manually:
+Handlers operating on user-owned resources MUST use the service's shared check (`getEditable()`) — never re-implement manually:
 
 ```typescript
-// ❌ Bad — duplicates logic, misses guildId check
-const reminder = await reminderService.getReminderById(id);
-if (reminder.createdBy !== interaction.user.id) { ... }
+// ❌ Bad — duplicates logic, misses the `sending` check
+const found = reminderService.get(actorOf(interaction), id);
+if (found.ok && found.value.createdBy !== interaction.user.id) { ... }
 
 // ✅ Good — centralised, consistent, no extra DB round-trip
-const validation = await validateReminderForUpdate(reminderService, id, interaction.user.id, interaction.guildId);
-if (!validation.success) {
-    await interaction.reply({ content: `❌ ${validation.error}`, flags: MessageFlags.Ephemeral });
+const found = reminderService.getEditable(actorOf(interaction), id);
+if (!found.ok) {
+    await interaction.reply({ content: `❌ ${describeFailure(found.reason)}`, flags: MessageFlags.Ephemeral });
     return;
 }
-const reminder = validation.reminder;
+const reminder = found.value;
 ```
 
 ### Service vs Handler Responsibility
 
-Service methods (`update()`, `cancel()`, etc.) own their side-effects — including updating the original reply message. Handlers **MUST NOT duplicate** this:
+Service methods (`edit()`, `cancel()`, etc.) own their side-effects — including updating the original reply message. Handlers **MUST NOT duplicate** this:
 
 ```typescript
 // ❌ Bad — duplicates what service already does
-await reminderService.cancel(id, userId, guildId);
+await reminderService.cancel(actor, id);
 await (await ch.messages.fetch(reminder.replyMessageId)).edit(...);
 
 // ✅ Good — service handles replyMessage; handler handles interaction message
 await interaction.deferUpdate();
-const result = await reminderService.cancel(id, interaction.user.id, interaction.guildId);
-if (!result.success) {
+const result = await reminderService.cancel(actorOf(interaction), id);
+if (!result.ok) {
     await interaction.followUp({ content: `❌ ${describeFailure(result.reason)}`, flags: MessageFlags.Ephemeral });
     return;
 }

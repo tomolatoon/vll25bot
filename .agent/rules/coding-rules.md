@@ -33,7 +33,8 @@ Line 2`;
 | --- | --- |
 | Unexpected errors | Throw **Exceptions** |
 | "Not found" in repositories | Return `T \| null` |
-| Top-level commands | Wrap in `try-catch`, reply to user gracefully |
+| Expected failures in services | Return `Result<T>` with a reason (do NOT throw) |
+| Commands / handlers | Do NOT wrap in `try-catch`. `src/core/client.ts` logs the exception and notifies the user |
 
 ## Contract Programming
 
@@ -133,40 +134,40 @@ This applies to all `ButtonHandler`, `ModalHandler`, and `SelectMenuHandler` imp
 
 ## Handler Validation Pattern
 
-Handlers that operate on a user-owned resource MUST use the shared validation utility instead of re-implementing ownership checks manually.
+Handlers that operate on a user-owned resource MUST use the service's shared check (`getEditable()`) instead of re-implementing ownership checks manually.
 
 ```typescript
-// ❌ Bad — manual, duplicates logic, misses guildId check
-const reminder = await reminderService.getReminderById(id);
-if (reminder.createdBy !== interaction.user.id) { ... }
+// ❌ Bad — manual, duplicates logic, misses the `sending` check
+const found = reminderService.get(actorOf(interaction), id);
+if (found.ok && found.value.createdBy !== interaction.user.id) { ... }
 
 // ✅ Good — centralised, consistent, includes guildId check
-const validation = await validateReminderForUpdate(reminderService, id, interaction.user.id, interaction.guildId);
-if (!validation.success) {
-    await interaction.reply({ content: `❌ ${validation.error}`, flags: MessageFlags.Ephemeral });
+const found = reminderService.getEditable(actorOf(interaction), id);
+if (!found.ok) {
+    await interaction.reply({ content: `❌ ${describeFailure(found.reason)}`, flags: MessageFlags.Ephemeral });
     return;
 }
-const reminder = validation.reminder; // already fetched, no extra DB round-trip
+const reminder = found.value;
 ```
 
 ---
 
 ## Service vs Handler Responsibility
 
-Service methods (e.g., `update()`, `cancel()`) are responsible for **their own side-effects** — including updating the original reply message.
+Service methods (e.g., `edit()`, `cancel()`) are responsible for **their own side-effects** — including updating the original reply message.
 
 Handlers **MUST NOT duplicate** this by fetching and editing the same Discord message themselves.
 
 ```typescript
 // ❌ Bad — handler re-fetches and edits replyMessageId that service already updated
-await reminderService.cancel(id, userId, guildId);
+await reminderService.cancel(actor, id);
 const ch = await interaction.client.channels.fetch(reminder.replyChannelId);
 await (await ch.messages.fetch(reminder.replyMessageId)).edit(...); // duplicate!
 
 // ✅ Good — service handles replyMessage, handler only updates the interaction message
 await interaction.deferUpdate();
-const result = await reminderService.cancel(id, interaction.user.id, interaction.guildId);
-if (!result.success) {
+const result = await reminderService.cancel(actorOf(interaction), id);
+if (!result.ok) {
     await interaction.followUp({ content: `❌ ${describeFailure(result.reason)}`, flags: MessageFlags.Ephemeral });
     return;
 }
