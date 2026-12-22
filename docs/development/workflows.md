@@ -49,11 +49,12 @@ bun test tests/date-parser.test.ts
 | `docs:` | ドキュメントの変更のみ |
 | `chore:` | 小さな変更（他のプレフィックスに該当しないもの） |
 
-<!-- ## CI/CD (GitHub Actions)
+## CI
 
-Pull Request 作成時に、自動的に以下のジョブが実行されます（設定されている場合）。
-- Lint check
-- Type check (`tsc --noEmit`)
-- Format check
+Pull Request を作ると、GitHub Actions が次の3つを確かめます。手元でも事前に実行してください。
 
-これらがパスしないとマージできない場合があります。ローカルで事前に確認することをお勧めします。 -->
+```bash
+bunx biome ci ./src ./tests
+bun run typecheck
+bun test
+```

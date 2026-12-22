@@ -270,4 +270,4 @@ repository.transaction(() => {
 
 - [トランザクションと楽観的ロック](transaction-and-locking.md)
 - [ディレクトリ構成](structure.md)
-- [アーキテクチャルール](rules.md)
+- [開発の規約](rules.md)

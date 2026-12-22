@@ -30,11 +30,9 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) format:
 
 - **`README.md`**: Update when features or project structure change.
 - **`docs/`**: Update when features or project structure change.
-- **`.agent/rules/`**: Update when architectural decisions or coding conventions change.
-- **`CLAUDE.md`**: Keep in sync with `.agent/rules/` — this is the Claude Code equivalent of the always_on rules.
-- **`.claude/commands/`**: Keep in sync with `.agent/workflows/` — Claude Code slash commands.
-
-> **Bidirectional sync rule**: When you modify `.agent/rules/` or `.agent/workflows/`, also update the corresponding `CLAUDE.md` or `.claude/commands/` files — and vice versa.
+- **`docs/development/rules.md`**: Update when architectural decisions or coding conventions change. `CLAUDE.md`, `.agent/rules/` and `.github/copilot-instructions.md` only refer to it.
+- **`CLAUDE.md`** and **`.agent/rules/`**: Contain only the project overview and the development workflow. Keep these in sync with each other.
+- **`.claude/commands/`** and **`.agent/workflows/`**: Keep in sync with each other.
 
 ## Claude Code Slash Commands
 
