@@ -152,6 +152,16 @@ pending ──期限が来た──▶ sending ──成功──▶ 行を削�
 
 `claimDue` は1つの `UPDATE ... RETURNING` で行を `sending` に変えて取得するので、同じ行を2回取得することはありません。
 
+## 一覧の取得
+
+一覧では、閲覧者が見られるものだけを SQL で絞り込み、1ページ分を取得します。
+
+1. `findOthersChannelIds()` で、ほかの人が登録したリマインダーの送信先を重複なく取得する
+2. 閲覧者が `ViewChannel` を持つチャンネルだけを残す
+3. 残ったチャンネルの ID を条件に渡し、`count()` と `findPage()` を実行する
+
+本人が登録したものは、送信先にかかわらず含めます。同じ日時のものは ID の順に並べるので、ページの間で重複も抜けも起きません。
+
 ## Repository Pattern
 
 データベースへのアクセスは Repository パターンで抽象化されています。
@@ -172,6 +182,13 @@ class ReminderRepository {
 
     // フィルタ条件でリマインダーを検索
     findAll(filter?: FilterOptions): Reminder[]
+
+    // 一覧の1ページ分と件数を取得（閲覧できるものだけ）
+    findPage(query: ReminderListQuery, page: { order: SortOrder; limit: number; offset: number }): Reminder[]
+    count(query: ReminderListQuery): number
+
+    // ほかの人が登録したリマインダーの送信先を重複なく取得
+    findOthersChannelIds(query): string[]
 
     // リマインダーを更新（楽観的ロックあり）
     update(id: string, data: Partial<ReminderData>): Reminder | null

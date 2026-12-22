@@ -129,7 +129,10 @@ describe("編集モーダルの version", () => {
     test("本人だけに見える形で応答を保留する", async () => {
         const { repository, deps, modal } = setup(INPUT);
         repository.create(reminderOf());
-        await createEditModalHandler(deps).execute(modal, "r1");
+        await createEditModalHandler(deps).execute(
+            modal,
+            parseCustomId(modal.customId).args,
+        );
         expect(modal.deferReply).toHaveBeenCalledWith({
             flags: MessageFlags.Ephemeral,
         });
@@ -139,7 +142,10 @@ describe("編集モーダルの version", () => {
         const { repository, deps, modal, editReply } = setup(INPUT);
         repository.create(reminderOf());
         repository.update("r1", { channelId: "deleted" });
-        await createEditModalHandler(deps).execute(modal, "r1");
+        await createEditModalHandler(deps).execute(
+            modal,
+            parseCustomId(modal.customId).args,
+        );
         expect(editReply.mock.calls).toEqual([
             [{ content: expect.stringContaining("別の画面で変更されました") }],
         ]);
@@ -192,7 +198,10 @@ describe("断る編集と解除", () => {
         repository.create(reminderOf({ channelId: "deleted" }));
         await createModifySubcommand(deps).execute(command);
         expect(reply.mock.calls).toMatchObject([[NO_CHANNEL]]);
-        await createEditModalHandler(deps).execute(modal, "r1");
+        await createEditModalHandler(deps).execute(
+            modal,
+            parseCustomId(modal.customId).args,
+        );
         expect(editReply.mock.calls).toMatchObject([[NO_CHANNEL]]);
         expect(repository.findById("r1")?.message).toBe("本文");
     });
