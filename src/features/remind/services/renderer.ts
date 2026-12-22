@@ -25,7 +25,7 @@ import { filterViewableChannels } from "../utils/visibility";
  * @precondition viewer は一覧を開いたサーバーのメンバーで、情報が最新である
  * @postcondition viewer が閲覧できるものだけを含み、件数とページ数も同じ条件で数える
  */
-export async function fetchListPage(
+async function fetchListPage(
     reminderService: ReminderService,
     viewer: GuildMember,
     state: ListState,
@@ -51,13 +51,13 @@ export async function fetchListPage(
 /**
  * 一覧の Embed とコンポーネントを作る
  * @precondition fetchListPage と同じ
- * @postcondition ページが範囲の外なら、最も近いページを表示する
+ * @postcondition ページが範囲の外なら、最も近いページを表示する。requestedId のものが表示するページになければ、何も選ばない
  */
 export async function buildReminderListView(
     reminderService: ReminderService,
     viewer: GuildMember,
     requested: ListState,
-    selectedId?: string,
+    requestedId?: string,
 ) {
     const { items, page, totalPages } = await fetchListPage(
         reminderService,
@@ -65,6 +65,8 @@ export async function buildReminderListView(
         requested,
     );
     const state = { ...requested, page };
+    // 画面にないものを編集や解除の対象にしない
+    const selectedId = items.find(({ id }) => id === requestedId)?.id;
 
     const components: ActionRowBuilder<MessageActionRowComponentBuilder>[] = [];
     if (items.length > 0) {

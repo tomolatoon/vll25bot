@@ -1,7 +1,7 @@
-import { STALE_SCREEN_REPLY } from "@core/replies";
 /**
  * list-button.ts - 一覧のボタン
  */
+import { STALE_SCREEN_REPLY } from "@core/replies";
 import type { ButtonHandler } from "@core/types";
 import { type ButtonInteraction, MessageFlags } from "discord.js";
 import { buildReminderButtons } from "../components/actions";
@@ -12,7 +12,7 @@ import {
     buildPageJumpModal,
 } from "../components/modals";
 import { LIST_ID_PREFIX } from "../constants";
-import { buildReminderListView, fetchListPage } from "../services/renderer";
+import { buildReminderListView } from "../services/renderer";
 import type { RemindDeps } from "../types";
 import { actorOf } from "../utils/actor";
 import { type ListState, decodeList } from "../utils/list";
@@ -48,13 +48,10 @@ export function createListButtonHandler(deps: RemindDeps): ButtonHandler {
         interaction: Interaction,
         state: ListState,
     ): Promise<void> {
-        // モーダルは応答を保留すると表示できないため、そのまま取得する
-        const { totalPages } = await fetchListPage(
-            reminderService,
-            interaction.member,
-            state,
-        );
-        await interaction.showModal(buildPageJumpModal(state, totalPages));
+        // 応答を保留するとモーダルを表示できない。3秒以内に応答できるよう、
+        // ページ数は数え直さずに、押されたボタンの表示（1/3 など）を使う
+        const { label } = interaction.component;
+        await interaction.showModal(buildPageJumpModal(state, label ?? ""));
     }
 
     async function show(interaction: Interaction, id: string): Promise<void> {

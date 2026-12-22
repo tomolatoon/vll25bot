@@ -5,6 +5,7 @@ import { openDatabase } from "@db/client";
 import { ReminderRepository } from "@db/repositories/reminder-repository";
 import {
     type ButtonInteraction,
+    type ChatInputCommandInteraction,
     MessageFlags,
     type ModalSubmitInteraction,
     PermissionFlagsBits,
@@ -15,6 +16,7 @@ import { createListSelectHandler } from "../src/features/remind/handlers/list-se
 import { createPageJumpModalHandler } from "../src/features/remind/handlers/modal-page";
 import { ReminderService } from "../src/features/remind/services/reminder-service";
 import { buildReminderListView } from "../src/features/remind/services/renderer";
+import { createListSubcommand } from "../src/features/remind/subcommands/list";
 import {
     type ListAction,
     type ListState,
@@ -37,8 +39,9 @@ type View = {
 /** VIEWER は open と open2 を見られ、secret を見られないサーバーを作る */
 function setup() {
     const repository = new ReminderRepository(openDatabase(":memory:"));
+    const notifier = fakeNotifier();
     const deps = {
-        reminderService: new ReminderService(repository, fakeNotifier(), {
+        reminderService: new ReminderService(repository, notifier, {
             wake: () => {},
         }),
     };
@@ -75,27 +78,43 @@ function setup() {
         return { embeds: [view.embed], components: view.components };
     };
 
+    /** 応答の保留と、登録メッセージの更新の順番 */
+    const order: string[] = [];
     const interactionOf = (customId: string, extra: object) => {
         const respond = () => mock(async (_payload: unknown) => {});
+        const deferUpdate = mock(async (_payload: unknown) => {
+            order.push("deferUpdate");
+        });
+        const deferReply = respond();
+        const isDeferred = () =>
+            deferUpdate.mock.calls.length + deferReply.mock.calls.length > 0;
         return {
             customId,
             guildId: "guild",
             user: { id: VIEWER },
             member,
             inCachedGuild: () => true,
-            deferUpdate: respond(),
-            deferReply: respond(),
-            editReply: respond(),
+            deferUpdate,
+            deferReply,
+            // Discord と同じく、応答を保留していなければ書き換えられない
+            editReply: mock(async (_payload: unknown) => {
+                if (!isDeferred()) throw new Error("応答していません");
+            }),
             followUp: respond(),
             reply: respond(),
-            showModal: respond(),
+            // Discord と同じく、応答を保留したあとはモーダルを開けない
+            showModal: mock(async (_payload: unknown) => {
+                if (isDeferred()) throw new Error("すでに応答しています");
+            }),
             ...extra,
         };
     };
     /** customId を指定して、画面の操作を直接実行する */
     const run = {
-        async button(customId: string) {
-            const interaction = interactionOf(customId, {});
+        async button(customId: string, label = "") {
+            const interaction = interactionOf(customId, {
+                component: { label },
+            });
             await createListButtonHandler(deps).execute(
                 interaction as unknown as ButtonInteraction,
                 parseCustomId(customId).args,
@@ -126,25 +145,66 @@ function setup() {
         },
     };
     /** 画面にある action のボタンを押す */
-    const press = (view: View, action: ListAction) =>
-        run.button(customIdOf(view, action));
+    const press = (view: View, action: ListAction) => {
+        const { custom_id, label, disabled } = componentOf(view, action);
+        if (disabled) throw new Error(`${action} のボタンは押せません`);
+        return run.button(custom_id, label);
+    };
     const select = async (view: View, id: string) =>
-        shown(await run.select(customIdOf(view, "select"), id));
+        shown(await run.select(componentOf(view, "select").custom_id, id));
     const jump = async (customId: string, page: string) =>
         shown(await run.modal(customId, page));
-    return { repository, guild, add, open, press, select, jump, run };
+    /** /remind list を実行する */
+    const list = async (options: {
+        channel?: string;
+        user?: string;
+        order?: string;
+    }) => {
+        const interaction = interactionOf("", {
+            options: {
+                getChannel: () =>
+                    options.channel ? { id: options.channel } : null,
+                getUser: () => (options.user ? { id: options.user } : null),
+                getString: () => options.order ?? null,
+            },
+        });
+        await createListSubcommand(deps).execute(
+            interaction as unknown as ChatInputCommandInteraction,
+        );
+        return interaction;
+    };
+    return {
+        repository,
+        notifier,
+        order,
+        guild,
+        add,
+        open,
+        press,
+        select,
+        jump,
+        run,
+        list,
+    };
 }
 
-/** 画面にある、操作が action の customId */
-function customIdOf(view: View, action: ListAction): string {
-    const ids = [
-        ...JSON.stringify(view.components.map((c) => c.toJSON())).matchAll(
-            /"custom_id":"([^"]+)"/g,
-        ),
-    ].map((match) => match[1] ?? "");
-    const found = ids.find((id) => id.startsWith(`rl:${action}:`));
+type Component = { custom_id: string; label?: string; disabled?: boolean };
+
+/** 画面にある、操作が action の部品 */
+function componentOf(view: View, action: ListAction): Component {
+    const rows = view.components.map(
+        (row) => row.toJSON() as { components: Component[] },
+    );
+    const found = rows
+        .flatMap((row) => row.components)
+        .find(({ custom_id }) => custom_id.startsWith(`rl:${action}:`));
     if (!found) throw new Error(`${action} のボタンがありません`);
     return found;
+}
+
+/** 画面にあり、押せるボタンの操作 */
+function enabledIn(view: View, actions: ListAction[]): ListAction[] {
+    return actions.filter((action) => !componentOf(view, action).disabled);
 }
 
 /** 書き換えたあとの画面 */
@@ -183,23 +243,116 @@ describe("一覧の操作", () => {
         const selected = await select(back, "open6");
         expect(idsIn(selected)).toEqual(idsIn(back));
 
-        const detail = shown(await press(selected, "show"));
+        const detailed = await press(selected, "show");
+        expect(detailed.deferReply.mock.calls).toEqual([
+            [{ flags: MessageFlags.Ephemeral }],
+        ]);
+        const detail = shown(detailed);
         expect(JSON.stringify(detail.embeds[0]?.toJSON())).toContain("open6");
         const reloaded = shown(await press(selected, "reload"));
         expect(idsIn(reloaded)).toEqual(idsIn(back));
     });
 
-    test("ページを番号で指定しても、絞り込みの条件を保つ", async () => {
+    test("ページを番号で指定しても、絞り込みの条件と並び順を保つ", async () => {
         const { add, open, press, jump } = setup();
-        add(7, "open");
-        add(7, "open2");
-        const first = await open({ channelId: "open", userId: OTHER });
+        add(13, "open");
+        add(13, "open2");
+        const first = await open({
+            channelId: "open",
+            userId: OTHER,
+            order: "desc",
+        });
         const { showModal } = await press(first, "page");
         const modal = JSON.stringify(showModal.mock.calls[0]?.[0]);
-        expect(modal).toContain("1~2");
+        expect(modal).toContain("現在 1/3");
         const customId = modal.match(/"custom_id":"(rl:jump:[^"]+)"/)?.[1];
         const jumped = await jump(customId ?? "", "2");
-        expect(idsIn(jumped)).toEqual(["open5", "open6"]);
+        expect(titleOf(jumped)).toContain("(2/3)");
+        expect(idsIn(jumped)).toEqual([
+            "open4",
+            "open3",
+            "open2",
+            "open12",
+            "open11",
+        ]);
+    });
+
+    test("ページ番号のモーダルは、チャンネルを取得せずに開く", async () => {
+        const { guild, add, open, press } = setup();
+        add(1, "open");
+        const view = await open({ userId: OTHER });
+        guild.channels.fetch = mock(async () => {
+            throw new Error("通信エラー");
+        }) as never;
+        const { showModal } = await press(view, "page");
+        expect(showModal).toHaveBeenCalledTimes(1);
+    });
+
+    test("解除しても、絞り込みの条件と並び順を保つ", async () => {
+        const { notifier, add, open, press, select } = setup();
+        add(3, "open", VIEWER);
+        add(2, "open2", VIEWER);
+        const view = await open({
+            channelId: "open",
+            userId: VIEWER,
+            order: "desc",
+        });
+        const selected = await select(view, "open1");
+        const after = shown(await press(selected, "cancel"));
+        expect(notifier.showCancelled).toHaveBeenCalledTimes(1);
+        expect(idsIn(after)).toEqual(["open2", "open0"]);
+    });
+
+    test("解除しても、登録者での絞り込みを保つ", async () => {
+        const { add, open, press, select } = setup();
+        add(2, "open", VIEWER);
+        add(1, "open2");
+        const selected = await select(await open({ userId: VIEWER }), "open0");
+        const after = shown(await press(selected, "cancel"));
+        expect(idsIn(after)).toEqual(["open1"]);
+    });
+
+    test("解除では、登録メッセージを更新する前に応答を保留する", async () => {
+        const { notifier, order, add, run } = setup();
+        add(1, "open", VIEWER);
+        notifier.showCancelled.mockImplementation(async () => {
+            order.push("showCancelled");
+        });
+        await run.button("rl:cancel:0:a:-:-:open0");
+        expect(order).toEqual(["deferUpdate", "showCancelled"]);
+    });
+
+    test("選んだものが別のページに移ったら、選択を外す", async () => {
+        const { repository, add, open, select } = setup();
+        add(5, "open", VIEWER);
+        const view = await open({ userId: VIEWER });
+        repository.create(
+            reminderOf({
+                id: "new",
+                createdBy: VIEWER,
+                remindAt: SAME_TIME - 1,
+            }),
+        );
+        const selected = await select(view, "open4");
+        expect(idsIn(selected)).not.toContain("open4");
+        expect(enabledIn(selected, ["show", "edit", "cancel"])).toEqual([]);
+    });
+
+    test("選択するまで詳細、編集、解除を押せず、端のページでは移動できない", async () => {
+        const { add, open, select } = setup();
+        add(11, "open", VIEWER);
+        const actions: ListAction[] = ["show", "edit", "cancel"];
+        const moves: ListAction[] = ["prev", "next"];
+        const first = await open({ userId: VIEWER });
+        expect(enabledIn(first, actions)).toEqual([]);
+        expect(enabledIn(first, moves)).toEqual(["next"]);
+        expect(enabledIn(await select(first, "open0"), actions)).toEqual(
+            actions,
+        );
+        const second = await open({ page: 1, userId: VIEWER });
+        expect(enabledIn(second, moves)).toEqual(moves);
+        const last = await open({ page: 2, userId: VIEWER });
+        expect(enabledIn(last, moves)).toEqual(["prev"]);
     });
 
     test("最後のページの最後の1件を解除すると、1つ前のページを表示する", async () => {
@@ -221,6 +374,28 @@ describe("一覧の操作", () => {
         expect(JSON.stringify(showModal.mock.calls[0]?.[0])).toContain(
             "remind_edit_modal:open0:0",
         );
+    });
+});
+
+describe("/remind list", () => {
+    test("省略すると自分が登録したものを昇順で、本人だけに表示する", async () => {
+        const { add, list } = setup();
+        add(2, "open", VIEWER);
+        add(2, "open2");
+        const interaction = await list({});
+        expect(interaction.deferReply.mock.calls).toEqual([
+            [{ flags: MessageFlags.Ephemeral }],
+        ]);
+        expect(idsIn(shown(interaction))).toEqual(["open0", "open1"]);
+    });
+
+    test("送信先、登録者、並び順を指定できる", async () => {
+        const { add, list } = setup();
+        add(2, "open");
+        add(2, "open2");
+        const options = { channel: "open", user: OTHER, order: "desc" };
+        const view = shown(await list(options));
+        expect(idsIn(view)).toEqual(["open1", "open0"]);
     });
 });
 

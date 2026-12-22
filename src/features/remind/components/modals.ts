@@ -60,16 +60,18 @@ export function buildEditReminderModal(reminder: Reminder): ModalBuilder {
     return modal;
 }
 
-/** 一覧のページ番号を入力するモーダルを生成する */
+/**
+ * 一覧のページ番号を入力するモーダルを生成する
+ * @param position 一覧に表示している現在のページと総数（1/3 など）
+ */
 export function buildPageJumpModal(
     state: ListState,
-    totalPages: number,
+    position: string,
 ): ModalBuilder {
     const pageInput = new TextInputBuilder()
         .setCustomId("page")
-        .setLabel(`ページ番号を入力 (1~${totalPages})`)
+        .setLabel(`ページ番号を入力 (現在 ${position})`)
         .setStyle(TextInputStyle.Short)
-        .setPlaceholder(`1~${totalPages}`)
         .setRequired(true)
         .setValue(String(state.page + 1));
     return new ModalBuilder()

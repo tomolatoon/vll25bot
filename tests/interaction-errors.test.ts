@@ -53,6 +53,7 @@ async function run(feature: Partial<Feature>, overrides: object) {
         isChatInputCommand: () => false,
         isButton: () => false,
         isModalSubmit: () => false,
+        isAnySelectMenu: () => false,
         isRepliable: () => true,
         deferUpdate: mock(async () => {
             interaction.deferred = true;
@@ -292,11 +293,13 @@ test("該当するハンドラーがなければ、開き直すように本人�
         content: expect.stringContaining("開き直してください"),
         flags: MessageFlags.Ephemeral,
     };
-    const button = await run(
-        {},
-        { customId: "remind_list_next:0:asc", isButton: () => true },
-    );
-    expect(button.reply.mock.calls).toEqual([[stale]]);
+    for (const kind of ["isButton", "isAnySelectMenu", "isModalSubmit"]) {
+        const interaction = await run(
+            {},
+            { customId: "remind_list_next:0:asc", [kind]: () => true },
+        );
+        expect(interaction.reply.mock.calls).toEqual([[stale]]);
+    }
     const command = await run({}, commandOf("removed"));
     expect(command.reply).toHaveBeenCalledTimes(1);
 });
