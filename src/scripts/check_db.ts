@@ -1,11 +1,11 @@
-import { env } from "@config/env";
-import { openDatabase } from "@db/client";
-import { ReminderRepository } from "@db/repositories/reminder-repository";
 /**
  * check_db.ts - DB に登録されているリマインダーを一覧表示する
  *
  * 実行: bun run src/scripts/check_db.ts
  */
+import { env } from "@config/env";
+import { openDatabase } from "@db/client";
+import { ReminderRepository } from "@db/repositories/reminder-repository";
 import { formatDateTime } from "@lib/format-date";
 import { logger } from "@lib/logger";
 

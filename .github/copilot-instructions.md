@@ -14,8 +14,6 @@ Discord.js v14 + Bun + TypeScript の Discord Bot。主要機能はリマイン�
 - 単純なコマンドは `src/features/misc/commands/<name>.ts` に `Command` を `default export` し、`src/features/misc/index.ts` の `commands` に加える。
 - ランタイムは **Bun**（`bun:sqlite`、`bun:test`、`.env` の自動読み込み）。
 - リンターとフォーマッターは **Biome**（インデントはスペース4つ、ダブルクォート、セミコロンあり、末尾のカンマあり）。
-- 環境変数は `src/config/env.ts` で検証済みの `env` を使う。
-- パスエイリアス: `@core/*`, `@db/*`, `@features/*`, `@config/*`, `@lib/*`, `@/*`
 
 ## 開発ワークフロー
 

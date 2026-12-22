@@ -12,6 +12,12 @@ vll25bot のコードを書くときの規約です。規約の本文はこの�
 | `src/core` | `config`、`lib` | `features` |
 | `src/db` | `lib` | `features`、`core` |
 
+import では、パスの別名（`@core/*`、`@db/*`、`@features/*`、`@config/*`、`@lib/*`、`@/*`）を使えます。
+
+## 環境変数
+
+`process.env` を直接読まずに、検証済みの `env`（`src/config/env.ts`）を使ってください。
+
 ## Repository パターン
 
 - DB の操作は必ず `src/db/repositories/` の Repository クラスを通してください。コマンドやサービスに SQL を書かないでください。
@@ -34,7 +40,7 @@ vll25bot のコードを書くときの規約です。規約の本文はこの�
 - 機能は `src/features/index.ts` の `createFeatures` に並べたものだけが登録されます。フォルダを走査して自動で読み込む仕組みはありません。
 - DB やサービスはモジュールの中でシングルトンとして作らず、組み立て関数から引数で渡してください。サービスを使うコマンドとハンドラーは、依存を受け取る関数（`createXxxHandler(deps)`）にします。
 - コマンド名か、同じ種類のハンドラーの `idPrefix` が重複していると、登録するときに例外になります。
-- イベントリスナーとタイマーは `start(client)` で始め、`stop()` で止めてください。
+- イベントリスナーとタイマーは `start(client)` で始め、`stop()` で止めてください。`start` はログインして準備ができたあとに登録した順で呼ばれ、`stop` は終了するときに逆の順で呼ばれます。
 
 ```typescript
 // src/features/[name]/index.ts
@@ -90,7 +96,7 @@ const text = `1行目
 
 ## 事前条件と事後条件
 
-関数、メソッド、クラスには事前条件と事後条件を JSDoc かコメントで書いてください。
+ほかのファイルから使う関数、メソッド、クラスには事前条件と事後条件を JSDoc かコメントで書いてください。
 
 ## 定数
 
@@ -105,7 +111,7 @@ const text = `1行目
 | 複数の機能 | `src/lib/constants.ts` |
 | 1つのファイル | そのファイルの先頭 |
 
-同じ定数を2か所で定義しないでください。`constants.ts` では、`// ─── 分類 ───` のコメントで種類ごとにまとめます。
+同じ定数を2か所で定義しないでください。ほかの定数から決まる値は `CHECK_INTERVAL_MS + SCHEDULE_BUFFER_MS` のように式で書いてください。`constants.ts` では、`// ─── 分類 ───` のコメントで種類ごとにまとめます。
 
 ## エラー処理
 
@@ -118,7 +124,7 @@ const text = `1行目
 
 - コマンドとハンドラーの例外は、`src/core/client.ts` がログに記録し、操作した本人だけに知らせます。
 - 失敗の理由から表示する文への変換は `components/` に置いてください。
-- ログには `src/lib/logger.ts` の `logger` を使ってください。
+- ログには `src/lib/logger.ts` の `logger` を使い、先頭に絵文字を付けてください。使い分けは[ログ](log.md)を参照してください。
 
 ## customId
 

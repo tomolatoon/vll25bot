@@ -3,6 +3,7 @@ import {
     type DateTimeFailure,
     parseFutureDateTime,
 } from "@lib/parser/date-parser";
+import { restoreTimeZone, setTimeZone } from "./helpers/time-zone";
 
 /** 日本時間の日時 */
 const jst = (text: string) => new Date(`${text}+09:00`);
@@ -106,6 +107,21 @@ const ACCEPTED: Record<string, readonly Case[]> = {
         ["Wed", "2026-01-21T00:00:00"],
         ["Monday 09:30", "2026-01-19T09:30:00"],
     ],
+    英語の曜日: [
+        ["Tuesday", "2026-01-20T00:00:00"],
+        ["Saturday", "2026-01-17T00:00:00"],
+        ["Sunday", "2026-01-18T00:00:00"],
+        ["Mon", "2026-01-19T00:00:00"],
+        ["Tue", "2026-01-20T00:00:00"],
+        ["Wed", "2026-01-21T00:00:00"],
+        ["Thu", "2026-01-22T00:00:00"],
+        ["Sat", "2026-01-17T00:00:00"],
+        ["Sun", "2026-01-18T00:00:00"],
+    ],
+    空白の種類: [
+        ["明日\t9:00", "2026-01-16T09:00:00"],
+        ["明日　9:00", "2026-01-16T09:00:00"],
+    ],
     "週と曜日（週は月曜日から）": [
         ["今週木曜 12:00", "2026-01-15T12:00:00"],
         ["今週金曜日", "2026-01-16T00:00:00"],
@@ -206,16 +222,14 @@ const REJECTED: Record<DateTimeFailure, readonly string[]> = {
     ],
 };
 
-const ORIGINAL_TZ = process.env.TZ;
-
 describe.each(["UTC", "Asia/Tokyo", "America/New_York"])(
     "サーバーのタイムゾーンが %s のとき",
     (timeZone) => {
         beforeAll(() => {
-            process.env.TZ = timeZone;
+            setTimeZone(timeZone);
         });
         afterAll(() => {
-            process.env.TZ = ORIGINAL_TZ;
+            restoreTimeZone();
         });
 
         for (const [title, cases] of Object.entries(ACCEPTED)) {

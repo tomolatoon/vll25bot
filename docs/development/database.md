@@ -88,7 +88,6 @@ export type ReminderData = Omit<
     Reminder,
     "id" | "createdAt" | "status" | "attempts" | "nextAttemptAt" | "lastError"
 >;
-
 ```
 
 ## マイグレーション
