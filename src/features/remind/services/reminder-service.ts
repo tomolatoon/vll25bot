@@ -77,7 +77,7 @@ export class ReminderService {
         if (remindAt <= new Date()) return null;
 
         try {
-            const reminder = await this.repository.create({
+            const reminder = this.repository.create({
                 channelId,
                 message,
                 remindAt: remindAt.getTime(),
@@ -158,7 +158,7 @@ export class ReminderService {
         updates: Partial<ReminderData>,
     ): Promise<Reminder | null> {
         try {
-            const existing = await this.repository.findById(id);
+            const existing = this.repository.findById(id);
             if (!existing) return null;
 
             // remindAtを更新する場合、過去の日時でないか検証
@@ -171,7 +171,7 @@ export class ReminderService {
             this.clearScheduledTask(id);
 
             // 更新を実行（更新後のオブジェクトが返される）
-            const updated = await this.repository.update(id, updates);
+            const updated = this.repository.update(id, updates);
             if (!updated) return null;
 
             // 再スケジュール
@@ -203,7 +203,7 @@ export class ReminderService {
         | { success: false; reason: string }
     > {
         try {
-            const reminder = await this.repository.findById(id);
+            const reminder = this.repository.findById(id);
             if (!reminder) return { success: false, reason: "not_found" };
 
             if (guildId && reminder.guildId !== guildId) {
@@ -216,7 +216,7 @@ export class ReminderService {
             // メモリから削除
             this.clearScheduledTask(id);
 
-            await this.repository.delete(id);
+            this.repository.delete(id);
             logger.info(`🗑️ リマインダー削除: ${id}`);
 
             // 元のメッセージを「キャンセル済み」に更新
@@ -236,14 +236,14 @@ export class ReminderService {
     // 強制キャンセル（管理者やタスク完了時など）
     private async forceCancel(id: string) {
         this.clearScheduledTask(id);
-        await this.repository.delete(id);
+        this.repository.delete(id);
     }
 
     /**
      * リマインダーを削除する（権限チェックなどは呼び出し元で行うこと）
      */
     public async delete(id: string): Promise<void> {
-        const reminder = await this.repository.findById(id);
+        const reminder = this.repository.findById(id);
         if (!reminder) {
             logger.debug(
                 `削除対象のリマインダーが見つかりません（既に削除済みの可能性）: ${id}`,
@@ -263,7 +263,7 @@ export class ReminderService {
         const threshold = now + CHECK_INTERVAL_MS + SCHEDULE_BUFFER_MS;
 
         try {
-            const tasks = await this.repository.findAll({
+            const tasks = this.repository.findAll({
                 maxRemindAt: threshold,
             });
 
@@ -321,7 +321,7 @@ export class ReminderService {
         }
 
         // 再取得して、存在し変更されていないことを確認
-        const fresh = await this.repository.findById(reminder.id);
+        const fresh = this.repository.findById(reminder.id);
         if (!fresh) {
             logger.warn(
                 `⚠️ リマインダー ${reminder.id} が見つかりません (削除済み?)`,

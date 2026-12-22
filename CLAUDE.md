@@ -19,19 +19,20 @@ The project follows a **Vertical Slice Architecture** — code is organized by f
 ```
 src/
 ├── config/              # Environment variables (Zod validated)
-├── core/                # Framework core (Client, Loader, Registry, Types)
+├── core/                # Framework core (Client, Registry, Shutdown, Types)
 ├── db/                  # Data access layer (Client, Repositories, Errors)
 ├── features/            # Feature domains
 │   └── [feature]/
 │       ├── commands/    #   Slash command definitions
+│       ├── subcommands/ #   Subcommands of a command (e.g. /remind add)
 │       ├── handlers/    #   Interaction handlers (buttons, modals, selects)
 │       ├── services/    #   Domain logic / business rules
 │       ├── components/  #   UI builders (embeds, action rows, modals)
 │       ├── utils/       #   Feature-specific helpers
 │       ├── constants.ts #   ALL constants for this feature
-│       └── setup.ts     #   Event listener registration (if needed)
+│       └── index.ts     #   Feature factory (commands, handlers, start/stop)
 ├── lib/                 # Shared utilities (logger, date parser)
-└── index.ts             # Application entry point
+└── index.ts             # Entry point: env → DB → features → client → login
 ```
 
 ---
@@ -43,7 +44,7 @@ Import direction MUST follow these rules:
 | Layer | ✅ Can import from | 🚫 CANNOT import from |
 | ----- | ------------------ | ---------------------- |
 | `src/features/*` | `core`, `db`, `config`, `lib` | Other sibling features |
-| `src/core` | `config`, `lib` | `features` (except `loader.ts`) |
+| `src/core` | `config`, `lib` | `features` |
 | `src/db` | (keep pure) | `features`, `core` |
 
 ### Repository Pattern
@@ -63,11 +64,18 @@ Import direction MUST follow these rules:
 | `utils/` | Feature-specific helper functions | If needed |
 | `constants.ts` | **All** constants for this feature | Yes |
 | `types.ts` | Feature-specific type definitions (**only** when the feature defines its own types; do NOT create it solely to re-export from `@db/types`) | If needed |
-| `setup.ts` | Register event listeners on client ready | If needed |
+| `subcommands/` | Subcommands assembled by a command in `commands/` | If needed |
+| `index.ts` | Feature factory returning a `Feature` | Yes |
 
-### Module Loading
+### Feature Registration
 
-Commands, handlers, and `setup.ts` MUST use **`default export`** to be loaded by `src/core/loader.ts`.
+Each feature exposes a factory in `src/features/[feature]/index.ts` that returns a `Feature` (`name`, `commands`, `handlers`, optional `start(client)` / `stop()`).
+`src/features/index.ts` (`createFeatures`) lists every feature explicitly — there is no directory scanning.
+
+- Dependencies (DB, services) are passed in through the factory. Do NOT create module-level singletons that open the DB.
+- Commands and handlers that need a service are factories (`createXxxHandler(deps)`); `/remind` subcommands live in `subcommands/`.
+- Duplicate command names or duplicate `idPrefix` values (per handler type) throw at registration.
+- Event listeners and timers are started in `start(client)` and released in `stop()`.
 
 ---
 

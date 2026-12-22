@@ -11,7 +11,7 @@ Import direction MUST follow these rules strictly:
 | Layer | ✅ Can import from | 🚫 CANNOT import from |
 | ----- | ------------------ | ---------------------- |
 | `src/features/*` | `core`, `db`, `config`, `lib` | Other sibling features (use `features/common` if shared) |
-| `src/core` | `config`, `lib` | `features` (exception: `loader.ts`) |
+| `src/core` | `config`, `lib` | `features` |
 | `src/db` | (keep pure) | `features`, `core` |
 
 ## Repository Pattern
@@ -20,9 +20,15 @@ Import direction MUST follow these rules strictly:
 - NEVER use raw `db` client or SQL in commands/services.
 - For error handling conventions, see [coding-rules.md](coding-rules.md).
 
-## Module Loading
+## Feature Registration
 
-- Commands, handlers, and `setup.ts` MUST use **`default export`** to be loaded by `src/core/loader.ts`.
+Each feature exposes a factory in `src/features/[feature]/index.ts` that returns a `Feature` (`name`, `commands`, `handlers`, optional `start(client)` / `stop()`).
+`src/features/index.ts` (`createFeatures`) lists every feature explicitly — there is no directory scanning.
+
+- Dependencies (DB, services) are passed in through the factory. Do NOT create module-level singletons that open the DB.
+- Commands and handlers that need a service are factories (`createXxxHandler(deps)`); `/remind` subcommands live in `subcommands/`.
+- Duplicate command names or duplicate `idPrefix` values (per handler type) throw at registration.
+- Event listeners and timers are started in `start(client)` and released in `stop()`.
 
 ## Feature Directory Conventions
 
@@ -37,21 +43,30 @@ Each feature directory under `src/features/[name]/` follows this pattern:
 | `utils/` | Feature-specific helper functions | If needed |
 | `constants.ts` | **All** constants for this feature (see [coding-rules.md](coding-rules.md)) | Yes |
 | `types.ts` | Feature-specific type definitions (**only** when the feature defines its own types; do NOT create it solely to re-export types from `@db/types` or another layer — import from the source directly) | If needed |
-| `setup.ts` | Register event listeners on client ready | If needed |
+| `subcommands/` | Subcommands assembled by a command in `commands/` | If needed |
+| `index.ts` | Feature factory returning a `Feature` | Yes |
 
-## Setup Pattern
-
-When a feature needs to register event listeners (e.g., `messageReactionAdd`):
-
-1. Create `src/features/[name]/setup.ts`
-2. Export a default async function that registers handlers
-3. The loader calls this automatically when the client is ready
+## Feature Factory Pattern
 
 ```typescript
-// src/features/[name]/setup.ts
-import type { Client } from "discord.js";
+// src/features/[name]/index.ts
+import type { Feature } from "@core/types";
+import type { FeatureDeps } from "@features/index";
 
-export default async function setup(client: Client): Promise<void> {
-    registerMyHandler(client);
+export function createMyFeature(deps: FeatureDeps): Feature {
+    const service = new MyService(new MyRepository(deps.db));
+    return {
+        name: "my-feature",
+        commands: [createMyCommand({ service })],
+        handlers: [createMyButtonHandler({ service })],
+        start(client) {
+            registerMyListener(client); // e.g. messageReactionAdd
+        },
+        stop() {
+            service.stop();
+        },
+    };
 }
 ```
+
+Then add `createMyFeature(deps)` to the list in `src/features/index.ts`.

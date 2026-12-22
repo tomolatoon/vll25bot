@@ -12,6 +12,7 @@ vll25bot/
 │   └── features/           # 機能仕様書
 ├── logs/                   # アプリケーションログ (Git管理外)
 ├── src/                    # ソースコード
+│   ├── deploy-commands.ts  # スラッシュコマンドの登録 (DB は :memory: を使う)
 │   ├── config/             # 設定ファイル・環境変数定義
 │   ├── core/               # アプリケーションのコア機能
 │   ├── db/                 # データベースアクセス層
@@ -30,18 +31,20 @@ vll25bot/
 
 ### `src/core/`
 フレームワーク非依存のコアロジックや、Botの基盤となる機能です。
-- `client.ts`: Discord Client の初期化
-- `loader.ts`: コマンドやイベントの動的読み込み
+- `client.ts`: Discord Client の初期化と、機能の登録・開始・停止
+- `registry.ts`: コマンドとハンドラーの登録。名前や接頭辞が重複していれば例外を投げる
+- `shutdown.ts`: 終了処理の手順を1回だけ順に実行する
 - `types.ts`: アプリケーション全体で使う型定義 (`Command` インターフェースなど)
 
 ### `src/db/`
 SQLite データベースへのアクセスを管理します。
-- `index.ts`: データベース接続の初期化
-- `schema.ts`: テーブル定義
+- `client.ts`: `openDatabase(path)`。接続を開き、マイグレーションを適用する
+- `migrations.ts`: マイグレーションの一覧と適用（`PRAGMA user_version` でスキーマのバージョンを管理する）
 - `repositories/`: データアクセスロジック (Repository Pattern)
 
 ### `src/features/`
 Botの機能（Feature）ごとにディレクトリを分けて管理します。
+登録する機能は `src/features/index.ts` の `createFeatures` に並べたものだけで、フォルダは走査しません。
 詳細は [アーキテクチャルール](rules.md) を参照してください。
 
 ```
@@ -49,7 +52,7 @@ src/features/
 ├── misc/                 # 単発のコマンドや小規模な機能 (omikuji, ping, fetchなど)
 │   ├── commands/         # スラッシュコマンド定義
 │   ├── handlers/         # インタラクションハンドラー
-│   ├── setup.ts          # イベントハンドラー登録
+│   ├── index.ts          # 機能の組み立て（コマンドとイベントハンドラーの登録）
 │   └── types.ts          # 型定義
 └── remind/               # 大規模な機能 (リマインダー)
     ├── commands/         # スラッシュコマンド (remind)
@@ -59,7 +62,8 @@ src/features/
     ├── services/         # ビジネスロジック
     ├── utils/            # 機能固有のユーティリティ
     ├── constants.ts      # 定数定義 (ID, カラー, タイマー, 表示制限)
-    └── setup.ts          # イベントハンドラー登録
+    ├── types.ts          # 機能固有の型 (RemindDeps, Subcommand)
+    └── index.ts          # 機能の組み立て（サービスを作り、コマンドとハンドラーに渡す）
     # ※ types.ts は feature 固有の型を定義する場合のみ作成する
     # ※ DB層の型 (Reminder 等) は @db/types から直接インポートする
 ```

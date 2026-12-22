@@ -35,10 +35,9 @@
    };
    ```
 
-2. **インデックスへの登録**
-   `src/features/misc/commands/index.ts` (もし存在すれば) またはローダーが自動で読み込む構成か確認します。
-   ※ 現在の構成では `src/commands` ではなく `src/features` 以下の所定の場所をローダーが読みに行きます。
-   (`src/core/loader.ts` の仕様に従ってください)
+2. **機能への登録**
+   `src/features/misc/index.ts` の `commands` に作ったコマンドを加えます。
+   フォルダを走査して自動で読み込む仕組みはないので、加えないと登録されません。
 
 3. **デプロイ**
    ```bash
@@ -61,8 +60,13 @@
    ├── utils/         # 機能固有のユーティリティ
    ├── constants.ts   # 定数定義 (ID, カラー, タイマー等)
    ├── types.ts       # 型定義
-   └── setup.ts       # イベントハンドラー登録 (必要な場合)
+   └── index.ts       # 機能の組み立て (Feature を返す関数)
    ```
 
 3. **実装**
    Miscと同様に `Command` インターフェースを実装したファイルを `commands/` に配置します。
+   サービスや DB を使うコマンドとハンドラーは、依存を引数で受け取る関数にします。
+
+4. **機能の登録**
+   `index.ts` に `Feature` を返す関数を作り、`src/features/index.ts` の `createFeatures` に加えます。
+   イベントリスナーやタイマーは `start(client)` で始め、`stop()` で止めます。
