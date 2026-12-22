@@ -6,9 +6,11 @@ import {
     MessageFlags,
     PermissionFlagsBits,
 } from "discord.js";
+import { LIST_CANCEL_PREFIX } from "../src/features/remind/constants";
 import { createCancelHandler } from "../src/features/remind/handlers/action-cancel";
 import { createEditHandler } from "../src/features/remind/handlers/action-edit";
 import { createReloadHandler } from "../src/features/remind/handlers/action-reload";
+import { createListCancelHandler } from "../src/features/remind/handlers/list-cancel";
 import { ReminderService } from "../src/features/remind/services/reminder-service";
 import { fakeChannel, fakeGuild, fakeMember } from "./helpers/fake-discord";
 import { fakeNotifier } from "./helpers/fake-notifier";
@@ -20,8 +22,9 @@ const OWNER = "user";
 function setup(userId: string) {
     const repository = new ReminderRepository(openDatabase(":memory:"));
     repository.create(reminderOf());
+    const notifier = fakeNotifier();
     const deps = {
-        reminderService: new ReminderService(repository, fakeNotifier(), {
+        reminderService: new ReminderService(repository, notifier, {
             wake: () => {},
         }),
     };
@@ -53,6 +56,7 @@ function setup(userId: string) {
     } as unknown as ButtonInteraction;
     return {
         repository,
+        notifier,
         deps,
         interaction,
         editReply,
@@ -93,6 +97,20 @@ describe("更新ボタン", () => {
     });
 });
 
+describe("登録解除ボタン", () => {
+    test("登録メッセージの更新を待つ前に、応答を保留する", async () => {
+        const { deps, notifier, interaction, editReply } = setup(OWNER);
+        notifier.showCancelled.mockImplementation(async () => {
+            expect(interaction.deferUpdate).toHaveBeenCalledTimes(1);
+        });
+        await createCancelHandler(deps).execute(interaction, "r1");
+        expect(notifier.showCancelled).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(editReply.mock.calls[0]?.[0])).toContain(
+            "このリマインダーは解除されました",
+        );
+    });
+});
+
 describe("送信中の操作", () => {
     test("登録解除ボタンは断り、行とメッセージを変えない", async () => {
         const { repository, deps, interaction, editReply, followUp } =
@@ -102,6 +120,16 @@ describe("送信中の操作", () => {
         expect(followUp).toHaveBeenCalledWith(SENDING_MESSAGE);
         expect(editReply).not.toHaveBeenCalled();
         expect(repository.findById("r1")?.status).toBe("sending");
+    });
+
+    test("一覧の解除ボタンは断り、一覧を描き直さない", async () => {
+        const { repository, deps, interaction, editReply, followUp } =
+            setup(OWNER);
+        startSending(repository);
+        interaction.customId = `${LIST_CANCEL_PREFIX}:0:asc:r1`;
+        await createListCancelHandler(deps).execute(interaction, "0");
+        expect(followUp).toHaveBeenCalledWith(SENDING_MESSAGE);
+        expect(editReply).not.toHaveBeenCalled();
     });
 
     test("編集ボタンは断り、モーダルを開かない", async () => {

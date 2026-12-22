@@ -1,6 +1,9 @@
 import type { Reminder } from "@db/types";
 import { parseFutureDateTime } from "@lib/parser/date-parser";
-import { CHANGE_MESSAGE_PREVIEW_LENGTH } from "../constants";
+import {
+    CHANGE_MESSAGE_PREVIEW_LENGTH,
+    REMINDER_MESSAGE_MAX_LENGTH,
+} from "../constants";
 import type {
     ReminderFailure,
     ReminderService,
@@ -24,6 +27,7 @@ const FAILURE_MESSAGES: Record<ReminderFailure, string> = {
     past_datetime: "未来の日時を指定してください。",
     datetime_required:
         "送信に失敗したリマインダーです。もう一度送るには、新しい日時も指定してください。",
+    message_too_long: `メッセージが${REMINDER_MESSAGE_MAX_LENGTH}文字を超えています。短くしたメッセージも指定してください。`,
 };
 
 /** 操作を断った理由を、利用者に見せる文に変える */

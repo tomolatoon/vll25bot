@@ -3,9 +3,12 @@ import type { Reminder } from "@db/types";
 import type { ModalBuilder } from "discord.js";
 import { buildSelectMenu } from "../src/features/remind/components/actions";
 import {
+    buildCancelEmbed,
+    buildExecutedReminderEmbed,
     buildFailedReminderEmbed,
     buildListEmbed,
     buildReminderDetailEmbed,
+    buildReminderEmbed,
 } from "../src/features/remind/components/embeds";
 import { buildEditReminderModal } from "../src/features/remind/components/modals";
 import type { ListState } from "../src/features/remind/utils/list";
@@ -50,7 +53,7 @@ describe("リマインダーの表示", () => {
 
     test("2000文字を超える本文は切り詰めてモーダルに表示する", () => {
         const input = messageInputOf(
-            buildEditReminderModal("id", "あ".repeat(4001)),
+            buildEditReminderModal({ ...REMINDER, message: "あ".repeat(4001) }),
         );
         expect(input.value).toHaveLength(2000);
         expect(input.max_length).toBe(2000);
@@ -60,7 +63,10 @@ describe("リマインダーの表示", () => {
     test("切り詰めても絵文字のサロゲートペアを分けない", () => {
         // 2000番目の要素が絵文字の上位サロゲートになる本文
         const input = messageInputOf(
-            buildEditReminderModal("id", `${"あ".repeat(1999)}😀😀`),
+            buildEditReminderModal({
+                ...REMINDER,
+                message: `${"あ".repeat(1999)}😀😀`,
+            }),
         );
         expect(input.value).toBe("あ".repeat(1999));
     });
@@ -72,7 +78,9 @@ describe("リマインダーの表示", () => {
     });
 
     test("2000文字以内の本文はそのまま表示する", () => {
-        const input = messageInputOf(buildEditReminderModal("id", "本文"));
+        const input = messageInputOf(
+            buildEditReminderModal({ ...REMINDER, message: "本文" }),
+        );
         expect(input.value).toBe("本文");
         expect(input.label).toBe("メッセージ");
     });
@@ -110,5 +118,34 @@ describe("送信に失敗したリマインダーの表示", () => {
             message: "あ".repeat(6000),
         });
         expect(embed.data.description).toHaveLength(2000);
+    });
+});
+
+describe("古いバージョンで登録した長い本文の表示", () => {
+    // 以前のコマンドは6000文字まで受け付けていた
+    const long = reminderOf({ message: "あ".repeat(6000) });
+
+    test.each([
+        ["登録済み", buildReminderEmbed],
+        ["詳細", buildReminderDetailEmbed],
+        ["送信済み", buildExecutedReminderEmbed],
+        ["解除済み", buildCancelEmbed],
+    ])("%sの表示を組み立てられる", (_name, build) => {
+        const { description } = build(long).toJSON();
+        expect(description).toContain("あ".repeat(2000));
+        expect(description).not.toContain("あ".repeat(2001));
+    });
+});
+
+describe("編集モーダルの日時", () => {
+    const datetimeInputOf = (reminder: Reminder) =>
+        JSON.parse(JSON.stringify(buildEditReminderModal(reminder)))
+            .components[1].components[0];
+
+    test("送信に失敗したリマインダーでは、日時を必須にする", () => {
+        expect(datetimeInputOf(reminderOf({ status: "failed" }))).toMatchObject(
+            { required: true, placeholder: "もう一度送る日時" },
+        );
+        expect(datetimeInputOf(reminderOf()).required).toBe(false);
     });
 });

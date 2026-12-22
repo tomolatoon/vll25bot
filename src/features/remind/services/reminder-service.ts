@@ -4,6 +4,7 @@
 import type { ReminderRepository } from "@db/repositories/reminder-repository";
 import type { Reminder, ReminderData } from "@db/types";
 import { logger } from "@lib/logger";
+import { REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import type { Notifier } from "../types";
 import type { ReminderScheduler } from "./scheduler";
 
@@ -14,7 +15,8 @@ export type ReminderFailure =
     | "wrong_guild"
     | "sending"
     | "past_datetime"
-    | "datetime_required";
+    | "datetime_required"
+    | "message_too_long";
 
 export type ReminderResult =
     | { success: true; reminder: Reminder }
@@ -81,7 +83,7 @@ export class ReminderService {
         if (current?.status === "failed") {
             await this.notifier.showFailed(current);
         } else if (!current && reminder.remindAt <= Date.now()) {
-            // 期限の前に行がなくなっていれば解除されている。その表示は解除の操作が更新する
+            // 期限の前に行がなくなっていれば解除されているので、送信済みとは表示しない
             await this.notifier.showSent({
                 ...reminder,
                 replyMessageId,
@@ -93,7 +95,8 @@ export class ReminderService {
     /**
      * 編集し、登録メッセージの表示を更新する
      * @precondition 実行者が登録者であることと、送信先の権限を確認済みである
-     * @postcondition 送信中か、失敗したリマインダーに日時を指定しない場合は断り、何も変えない
+     * @postcondition 送信中の場合、失敗したリマインダーに日時を指定しない場合、
+     *   更新後の本文が上限を超える場合は断り、何も変えない
      */
     public async update(
         id: string,
@@ -110,6 +113,11 @@ export class ReminderService {
             }
         } else if (updates.remindAt <= Date.now()) {
             return { success: false, reason: "past_datetime" };
+        }
+        // 以前のバージョンで登録した長い本文は、日時だけを変えても必ず失敗する
+        const message = updates.message ?? existing.message;
+        if (message.length > REMINDER_MESSAGE_MAX_LENGTH) {
+            return { success: false, reason: "message_too_long" };
         }
 
         const updated = this.repository.update(id, updates);

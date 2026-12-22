@@ -111,6 +111,64 @@ describe("期限の監視", () => {
     });
 });
 
+describe("DB のエラー", () => {
+    /** 1回だけ失敗させる */
+    const failOnce = () => {
+        throw new Error("database is locked");
+    };
+
+    test("送信の成功を記録できなくても、送り直さずに記録だけをやり直す", async () => {
+        const { repository, notifier, clock, scheduler, add } = setup();
+        add(0);
+        spyOn(repository, "delete").mockImplementationOnce(failOnce);
+        scheduler.start();
+        await clock.advance(0);
+        expect(repository.findById("r1")?.status).toBe("sending");
+
+        await clock.advance(MINUTE);
+        expect(repository.findById("r1")).toBeNull();
+        expect(notifier.send).toHaveBeenCalledTimes(1);
+        expect(notifier.showSent).toHaveBeenCalledTimes(1);
+    });
+
+    test("再送の予約を記録できなくても、記録をやり直して再送する", async () => {
+        const { repository, notifier, clock, scheduler, add } = setup(
+            async () => ({ kind: "retryable", error: "通信エラー" }),
+        );
+        add(0);
+        spyOn(repository, "markRetry").mockImplementationOnce(failOnce);
+        scheduler.start();
+        await clock.advance(MINUTE);
+        expect(repository.findById("r1")).toMatchObject({
+            status: "pending",
+            attempts: 1,
+        });
+        await clock.advance(30 * SECOND);
+        expect(notifier.send).toHaveBeenCalledTimes(2);
+    });
+
+    test("記録できていない結果は、停止するときに記録する", async () => {
+        const { repository, clock, scheduler, add } = setup();
+        add(0);
+        spyOn(repository, "delete").mockImplementationOnce(failOnce);
+        scheduler.start();
+        await clock.advance(0);
+        await scheduler.stop();
+        expect(repository.findById("r1")).toBeNull();
+    });
+
+    test("次の期限を取得できなければ、60秒後に確認する", async () => {
+        const { repository, notifier, clock, scheduler, add } = setup();
+        add(0);
+        spyOn(repository, "nextDueAt").mockImplementationOnce(failOnce);
+        scheduler.start();
+        await clock.advance(MINUTE - 1);
+        expect(notifier.send).not.toHaveBeenCalled();
+        await clock.advance(1);
+        expect(notifier.send).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe("失敗と再送", () => {
     test("30秒、1分、5分、15分、60分の間隔で再送し、6回目の失敗であきらめる", async () => {
         const sentAt: number[] = [];
@@ -180,6 +238,21 @@ describe("失敗と再送", () => {
         finish({ kind: "sent" });
         await flush();
         expect(notifier.showSent.mock.calls[0]?.[0]).toMatchObject({
+            replyMessageId: "m1",
+            replyChannelId: "c1",
+        });
+    });
+
+    test("送信中に保存した登録メッセージの場所を、失敗の表示にも使う", async () => {
+        const { send, finish } = pendingSend();
+        const { repository, notifier, clock, scheduler, add } = setup(send);
+        add(0);
+        scheduler.start();
+        await clock.advance(0);
+        repository.attachReply("r1", "m1", "c1");
+        finish({ kind: "permanent", error: "権限なし" });
+        await flush();
+        expect(notifier.showFailed.mock.calls[0]?.[0]).toMatchObject({
             replyMessageId: "m1",
             replyChannelId: "c1",
         });

@@ -33,10 +33,7 @@ export function createListEditHandler(deps: RemindDeps): ButtonHandler {
                     });
                     return;
                 }
-                const modal = buildEditReminderModal(
-                    selectedId,
-                    validation.reminder.message,
-                );
+                const modal = buildEditReminderModal(validation.reminder);
                 await interaction.showModal(modal);
             }
         },

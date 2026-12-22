@@ -77,6 +77,23 @@ describe("編集", () => {
         });
     });
 
+    test("保存済みの本文が2000文字を超えるなら、本文も指定するまで断る", async () => {
+        const { repository, service } = setup();
+        repository.create(reminderOf({ message: "あ".repeat(2001) }));
+        repository.markFailed("r1", "受け付けられない本文");
+        expect(await service.update("r1", { remindAt: FUTURE })).toEqual({
+            success: false,
+            reason: "message_too_long",
+        });
+        expect(repository.findById("r1")?.status).toBe("failed");
+
+        const result = await service.update("r1", {
+            message: "短い本文",
+            remindAt: FUTURE,
+        });
+        expect(result.success).toBe(true);
+    });
+
     test("過去の日時と、存在しない ID を断る", async () => {
         const { service } = setup("pending");
         expect(await service.update("r1", { remindAt: 1 })).toEqual({

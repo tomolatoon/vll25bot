@@ -12,6 +12,14 @@ import type { ListState } from "../utils/list";
 import { truncateText } from "../utils/text";
 
 /**
+ * 表示用の本文
+ * 以前のバージョンで登録した上限を超える本文は、Embed の上限に収まるよう切り詰める
+ */
+function displayMessageOf(reminder: Reminder): string {
+    return truncateText(reminder.message, REMINDER_MESSAGE_MAX_LENGTH);
+}
+
+/**
  * リマインダー登録完了のEmbedを生成
  */
 export function buildAddResponseEmbed(
@@ -78,7 +86,7 @@ export function buildReminderDetailEmbed(reminder: Reminder): EmbedBuilder {
         // 本文は最大2000文字になるため、上限1024文字の field ではなく description に置く
         .setDescription(`ID: \`${reminder.id}\`
 
-${reminder.message}`)
+${displayMessageOf(reminder)}`)
         .addFields(
             {
                 name: "📅 日時",
@@ -138,7 +146,7 @@ export function buildReminderEmbed(
     return new EmbedBuilder()
         .setColor(REMIND_COLOR_SUCCESS)
         .setTitle(title)
-        .setDescription(`${reminder.message}\n\u200b`)
+        .setDescription(`${displayMessageOf(reminder)}\n\u200b`)
         .addFields(
             {
                 name: "📅 日時",
@@ -168,7 +176,7 @@ export function buildExecutedReminderEmbed(reminder: Reminder): EmbedBuilder {
     return new EmbedBuilder()
         .setColor(REMIND_COLOR_INFO)
         .setTitle("🚀 リマインダーを送信しました！")
-        .setDescription(`${reminder.message}\n\u200b`)
+        .setDescription(`${displayMessageOf(reminder)}\n\u200b`)
         .addFields(
             {
                 name: "📅 日時",
@@ -208,9 +216,7 @@ export function buildFailedReminderEmbed(reminder: Reminder): EmbedBuilder {
     return new EmbedBuilder()
         .setColor(REMIND_COLOR_ERROR)
         .setTitle("⚠️ リマインダーを送信できませんでした")
-        .setDescription(
-            truncateText(reminder.message, REMINDER_MESSAGE_MAX_LENGTH),
-        )
+        .setDescription(displayMessageOf(reminder))
         .addFields(
             {
                 name: "❌ 理由",
@@ -243,7 +249,7 @@ export function buildCancelEmbed(reminder: Reminder): EmbedBuilder {
     return new EmbedBuilder()
         .setColor(REMIND_COLOR_ERROR)
         .setTitle("🗑️ このリマインダーは解除されました")
-        .setDescription(`${reminder.message}`)
+        .setDescription(displayMessageOf(reminder))
         .addFields({
             name: "📅 日時",
             value: `<t:${unixTime}:S>`,

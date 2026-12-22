@@ -32,6 +32,11 @@ export class ReminderScheduler {
     private running = false;
     private timer: unknown = null;
     private readonly deliveries = new Set<Promise<void>>();
+    /** 送信は終わったが、DB に残せていない結果 */
+    private readonly unrecorded = new Map<
+        string,
+        { reminder: Reminder; result: SendResult }
+    >();
 
     /** @precondition 同じ DB を使うスケジューラは1つだけである */
     constructor(
@@ -72,6 +77,7 @@ export class ReminderScheduler {
     async stop(): Promise<void> {
         this.running = false;
         this.disarm();
+        this.settleUnrecorded();
         if (this.deliveries.size === 0) return;
 
         logger.info(`⏳ 送信中の${this.deliveries.size}件を待っています`);
@@ -112,6 +118,7 @@ export class ReminderScheduler {
     }
 
     private tick(): void {
+        this.settleUnrecorded();
         let due: Reminder[];
         try {
             due = this.repository.claimDue(this.clock.now());
@@ -129,20 +136,46 @@ export class ReminderScheduler {
         void delivery.finally(() => this.deliveries.delete(delivery));
     }
 
-    /** @postcondition 例外を投げない。DB に結果を残せなければ、行は送信中のまま残る */
+    /** @postcondition 例外を投げない */
     private async deliver(reminder: Reminder): Promise<void> {
-        const result = await this.send(reminder);
+        await this.settle(reminder, await this.send(reminder));
+    }
+
+    /**
+     * 送信の結果を DB に残し、登録メッセージの表示を更新する
+     * @postcondition 例外を投げない。DB に残せなければ結果を覚えておき、次の確認でやり直す。
+     *   送信待ちには戻さない。戻すと、届いたものをもう一度送ってしまうため
+     */
+    private async settle(
+        reminder: Reminder,
+        result: SendResult,
+    ): Promise<void> {
+        let updateDisplay: () => Promise<void>;
         try {
-            if (result.kind === "sent") {
-                await this.complete(reminder);
-            } else {
-                await this.recordFailure(reminder, result);
-            }
+            updateDisplay = this.record(reminder, result);
+        } catch {
+            // 原因は Repository がログに残している
+            logger.warn(
+                `⚠️ 送信の結果を記録できませんでした (${reminder.id})。次の確認でやり直します`,
+            );
+            this.unrecorded.set(reminder.id, { reminder, result });
+            return;
+        }
+        this.unrecorded.delete(reminder.id);
+        try {
+            await updateDisplay();
         } catch (error) {
             logger.error(
-                `❌ 送信の結果を記録できませんでした (${reminder.id})。次の起動で送り直します:`,
+                `❌ 表示の更新で想定外のエラー (${reminder.id}):`,
                 error,
             );
+        }
+    }
+
+    /** 記録できていない結果の記録をやり直す */
+    private settleUnrecorded(): void {
+        for (const { reminder, result } of [...this.unrecorded.values()]) {
+            this.track(this.settle(reminder, result));
         }
     }
 
@@ -158,35 +191,42 @@ export class ReminderScheduler {
         }
     }
 
-    private async complete(reminder: Reminder): Promise<void> {
-        // 送信中に登録メッセージの場所が保存されることがあるため、読み直す
-        const latest = this.repository.findById(reminder.id) ?? reminder;
-        this.repository.delete(reminder.id);
-        await this.notifier.showSent(latest);
-    }
-
-    private async recordFailure(
+    /**
+     * 送信の結果を DB に残す
+     * @postcondition 登録メッセージの表示を結果に合わせる関数を返す
+     * @throws DB に残せなかったとき
+     */
+    private record(
         reminder: Reminder,
-        failure: Exclude<SendResult, { kind: "sent" }>,
-    ): Promise<void> {
+        result: SendResult,
+    ): () => Promise<void> {
+        if (result.kind === "sent") {
+            // 送信中に登録メッセージの場所が保存されることがあるため、読み直す
+            const latest = this.repository.findById(reminder.id) ?? reminder;
+            this.repository.delete(reminder.id);
+            return () => this.notifier.showSent(latest);
+        }
+
         const retryDelay = RETRY_DELAYS_MS[reminder.attempts];
-        if (failure.kind === "retryable" && retryDelay !== undefined) {
+        if (result.kind === "retryable" && retryDelay !== undefined) {
             this.repository.markRetry(
                 reminder.id,
                 this.clock.now() + retryDelay,
-                failure.error,
+                result.error,
             );
             logger.warn(
-                `🔁 ${retryDelay / 1000}秒後に再送します (${reminder.id}): ${failure.error}`,
+                `🔁 ${retryDelay / 1000}秒後に再送します (${reminder.id}): ${result.error}`,
             );
             this.wake();
-            return;
+            return async () => {};
         }
 
+        const failed = this.repository.markFailed(reminder.id, result.error);
         logger.error(
-            `❌ リマインダーを送信できませんでした (${reminder.id}): ${failure.error}`,
+            `❌ リマインダーを送信できませんでした (${reminder.id}): ${result.error}`,
         );
-        const failed = this.repository.markFailed(reminder.id, failure.error);
-        if (failed) await this.notifier.showFailed(failed);
+        return async () => {
+            if (failed) await this.notifier.showFailed(failed);
+        };
     }
 }

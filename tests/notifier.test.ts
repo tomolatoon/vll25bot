@@ -125,6 +125,20 @@ describe("登録メッセージの表示の更新", () => {
         expect(editedText(edit)).toContain("リマインダーを送信しました");
     });
 
+    test("編集したら登録済みの表示に、解除したら解除済みの表示にする", async () => {
+        const registered = setup();
+        await registered.notifier.showRegistered(reminderOf(REPLY));
+        expect(editedText(registered.edit)).toContain(
+            "リマインダーを登録しました",
+        );
+
+        const cancelled = setup();
+        await cancelled.notifier.showCancelled(reminderOf(REPLY));
+        expect(editedText(cancelled.edit)).toContain(
+            "このリマインダーは解除されました",
+        );
+    });
+
     test("登録メッセージの場所がなければ何もしない", async () => {
         const { notifier, edit } = setup();
         await notifier.showRegistered(reminderOf());
