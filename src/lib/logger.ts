@@ -95,13 +95,14 @@ class Logger {
 
     /**
      * ログファイルへの書き込み
+     * @postcondition 戻った時点で書き終えている。直後にプロセスを終了しても記録が残る
      */
     private writeToFile(message: string) {
-        fs.appendFile(this.logFilePath, `${message}\n`, (err) => {
-            if (err) {
-                console.error("ログファイルへの書き込みに失敗しました:\n", err);
-            }
-        });
+        try {
+            fs.appendFileSync(this.logFilePath, `${message}\n`);
+        } catch (error) {
+            console.error("ログファイルへの書き込みに失敗しました:", error);
+        }
     }
 
     /**
