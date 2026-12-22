@@ -3,8 +3,8 @@ import { logger } from "@lib/logger";
 import { type ButtonInteraction, EmbedBuilder, MessageFlags } from "discord.js";
 import { buildReminderButtons } from "../components/actions";
 import {
+    buildCurrentReminderEmbed,
     buildReminderDetailEmbed,
-    buildReminderEmbed,
 } from "../components/embeds";
 import { BUTTON_ID_REMIND_RELOAD, REMIND_COLOR_INFO } from "../constants";
 import type { RemindDeps } from "../types";
@@ -57,7 +57,7 @@ export function createReloadHandler(deps: RemindDeps): ButtonHandler {
 
             const embed = isDetail
                 ? buildReminderDetailEmbed(reminder)
-                : buildReminderEmbed(reminder);
+                : buildCurrentReminderEmbed(reminder);
 
             await interaction.editReply({
                 embeds: [embed],

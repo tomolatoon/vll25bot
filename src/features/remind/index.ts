@@ -20,17 +20,25 @@ import { createListShowHandler } from "./handlers/list-show";
 import { createEditModalHandler } from "./handlers/modal-edit";
 import { createPageJumpModalHandler } from "./handlers/modal-page";
 import { importLegacyJson } from "./services/migration";
+import { DiscordNotifier } from "./services/notifier";
 import { ReminderService } from "./services/reminder-service";
+import { ReminderScheduler } from "./services/scheduler";
 import type { RemindDeps } from "./types";
 
 /**
  * remind 機能を組み立てる
  * @precondition deps.db はマイグレーション済みである
- * @postcondition DB への接続は deps.db だけを使う。start で旧形式の JSON を取り込み、送信の監視を始める
+ * @postcondition DB への接続は deps.db だけを使う。start で旧形式の JSON を取り込み、送信の監視を始める。stop は送信中のものを待つ
  */
 export function createRemindFeature(deps: FeatureDeps): Feature {
     const repository = new ReminderRepository(deps.db);
-    const reminderService = new ReminderService(repository);
+    const notifier = new DiscordNotifier();
+    const scheduler = new ReminderScheduler(repository, notifier);
+    const reminderService = new ReminderService(
+        repository,
+        notifier,
+        scheduler,
+    );
     const remindDeps: RemindDeps = { reminderService };
     const legacyJsonPath =
         deps.legacyJsonPath ?? join(process.cwd(), LEGACY_JSON_FILE_NAME);
@@ -54,10 +62,11 @@ export function createRemindFeature(deps: FeatureDeps): Feature {
         ],
         start(client) {
             importLegacyJson(repository, legacyJsonPath, Date.now());
-            reminderService.start(client);
+            notifier.connect(client);
+            scheduler.start();
         },
         stop() {
-            reminderService.stop();
+            return scheduler.stop();
         },
     };
 }

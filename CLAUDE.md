@@ -175,7 +175,7 @@ const reminder = await reminderService.getReminderById(id);
 if (reminder.createdBy !== interaction.user.id) { ... }
 
 // ✅ Good — centralised, consistent, no extra DB round-trip
-const validation = await validateReminderForUpdate(id, interaction.user.id, interaction.guildId);
+const validation = await validateReminderForUpdate(reminderService, id, interaction.user.id, interaction.guildId);
 if (!validation.success) {
     await interaction.reply({ content: `❌ ${validation.error}`, flags: MessageFlags.Ephemeral });
     return;
@@ -185,16 +185,21 @@ const reminder = validation.reminder;
 
 ### Service vs Handler Responsibility
 
-Service methods (`delete()`, `cancel()`, etc.) own their side-effects — including updating the original reply message. Handlers **MUST NOT duplicate** this:
+Service methods (`update()`, `cancel()`, etc.) own their side-effects — including updating the original reply message. Handlers **MUST NOT duplicate** this:
 
 ```typescript
 // ❌ Bad — duplicates what service already does
-await reminderService.delete(id);
+await reminderService.cancel(id, userId, guildId);
 await (await ch.messages.fetch(reminder.replyMessageId)).edit(...);
 
 // ✅ Good — service handles replyMessage; handler handles interaction message
-await reminderService.delete(id);
-await interaction.update({ embeds: [...], components: [...] });
+await interaction.deferUpdate();
+const result = await reminderService.cancel(id, interaction.user.id, interaction.guildId);
+if (!result.success) {
+    await interaction.followUp({ content: `❌ ${describeFailure(result.reason)}`, flags: MessageFlags.Ephemeral });
+    return;
+}
+await interaction.editReply({ embeds: [...], components: [...] });
 ```
 
 ### Type Import Policy

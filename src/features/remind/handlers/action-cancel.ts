@@ -4,7 +4,7 @@ import { buildCancelledButtons } from "../components/actions";
 import { buildCancelEmbed } from "../components/embeds";
 import { BUTTON_ID_REMIND_CANCEL } from "../constants";
 import type { RemindDeps } from "../types";
-import { validateReminderForUpdate } from "../utils/validation";
+import { describeFailure } from "../utils/validation";
 
 export function createCancelHandler(deps: RemindDeps): ButtonHandler {
     const { reminderService } = deps;
@@ -15,32 +15,25 @@ export function createCancelHandler(deps: RemindDeps): ButtonHandler {
             const [, reminderId] = interaction.customId.split(":");
             if (!reminderId) return;
 
-            // 検証
-            const validation = await validateReminderForUpdate(
-                reminderService,
+            // 登録メッセージの更新を待つ間に応答の期限が過ぎないよう、先に保留する
+            await interaction.deferUpdate();
+            const result = await reminderService.cancel(
                 reminderId,
                 interaction.user.id,
                 interaction.guildId ?? undefined,
             );
-
-            if (!validation.success) {
-                await interaction.reply({
-                    content: `❌ ${validation.error}`,
+            if (!result.success) {
+                await interaction.followUp({
+                    content: `❌ ${describeFailure(result.reason)}`,
                     flags: MessageFlags.Ephemeral,
                 });
                 return;
             }
 
-            const reminder = validation.reminder;
-
-            // 削除実行（内部で元のReplyメッセージも「キャンセル済み」に更新される）
-            await reminderService.delete(reminderId);
-
-            // インタラクション元のメッセージを更新
-            await interaction.update({
+            await interaction.editReply({
                 content: "",
-                embeds: [buildCancelEmbed(reminder)],
-                components: [buildCancelledButtons(reminder.id)],
+                embeds: [buildCancelEmbed(result.reminder)],
+                components: [buildCancelledButtons(result.reminder.id)],
             });
         },
     };

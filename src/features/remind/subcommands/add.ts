@@ -123,10 +123,11 @@ export function createAddSubcommand(deps: RemindDeps): Subcommand {
 
                 const replyMessage = await interaction.fetchReply();
 
-                await reminderService.update(reminder.id, {
-                    replyMessageId: replyMessage.id,
-                    replyChannelId: replyMessage.channelId,
-                });
+                await reminderService.attachReply(
+                    reminder,
+                    replyMessage.id,
+                    replyMessage.channelId,
+                );
             } catch (error) {
                 logger.error("❌ /remind add 実行エラー:", error);
                 const content = "❌ コマンドの実行中にエラーが発生しました。";

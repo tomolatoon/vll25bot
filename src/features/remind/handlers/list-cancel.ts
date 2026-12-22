@@ -4,7 +4,7 @@ import { LIST_CANCEL_PREFIX } from "../constants";
 import { buildReminderListView } from "../services/renderer";
 import type { RemindDeps } from "../types";
 import { decodeState } from "../utils/list";
-import { validateReminderForUpdate } from "../utils/validation";
+import { describeFailure } from "../utils/validation";
 
 export function createListCancelHandler(deps: RemindDeps): ButtonHandler {
     const { reminderService } = deps;
@@ -23,24 +23,18 @@ export function createListCancelHandler(deps: RemindDeps): ButtonHandler {
             );
 
             if (selectedId) {
-                // 検証
-                const validation = await validateReminderForUpdate(
-                    reminderService,
+                const result = await reminderService.cancel(
                     selectedId,
                     interaction.user.id,
                     interaction.guildId,
                 );
-
-                if (!validation.success) {
+                if (!result.success) {
                     await interaction.followUp({
-                        content: `❌ ${validation.error}`,
+                        content: `❌ ${describeFailure(result.reason)}`,
                         flags: MessageFlags.Ephemeral,
                     });
                     return;
                 }
-
-                // 削除
-                await reminderService.delete(selectedId);
             }
 
             // リスト再描画 (選択解除)

@@ -1,3 +1,4 @@
+import type { Reminder } from "@db/types";
 import {
     ActionRowBuilder,
     ModalBuilder,
@@ -12,17 +13,15 @@ import { truncateText } from "../utils/text";
 
 /**
  * リマインダー編集用のモーダルを生成する
+ * @postcondition 送信に失敗したリマインダーでは、もう一度送るために日時を必須にする
  */
-export function buildEditReminderModal(
-    reminderId: string,
-    initialMessage: string,
-): ModalBuilder {
+export function buildEditReminderModal(reminder: Reminder): ModalBuilder {
     const modal = new ModalBuilder()
-        .setCustomId(`${MODAL_ID_REMIND_EDIT}:${reminderId}`)
+        .setCustomId(`${MODAL_ID_REMIND_EDIT}:${reminder.id}`)
         .setTitle("リマインダー編集");
 
     // 上限を超える本文は、モーダルの初期値に設定できないため切り詰めて表示する
-    const isTruncated = initialMessage.length > REMINDER_MESSAGE_MAX_LENGTH;
+    const isTruncated = reminder.message.length > REMINDER_MESSAGE_MAX_LENGTH;
     const messageInput = new TextInputBuilder()
         .setCustomId("message")
         .setLabel(
@@ -32,15 +31,18 @@ export function buildEditReminderModal(
         )
         .setStyle(TextInputStyle.Paragraph)
         .setMaxLength(REMINDER_MESSAGE_MAX_LENGTH)
-        .setValue(truncateText(initialMessage, REMINDER_MESSAGE_MAX_LENGTH))
+        .setValue(truncateText(reminder.message, REMINDER_MESSAGE_MAX_LENGTH))
         .setRequired(true);
 
+    const isFailed = reminder.status === "failed";
     const datetimeInput = new TextInputBuilder()
         .setCustomId("datetime")
         .setLabel("日時 (例: 明日 9:00)")
         .setStyle(TextInputStyle.Short)
-        .setPlaceholder("現在日時を変更しない場合は空欄")
-        .setRequired(false);
+        .setPlaceholder(
+            isFailed ? "もう一度送る日時" : "現在日時を変更しない場合は空欄",
+        )
+        .setRequired(isFailed);
 
     const row1 = new ActionRowBuilder<TextInputBuilder>().addComponents(
         messageInput,

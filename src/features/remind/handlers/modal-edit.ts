@@ -7,6 +7,7 @@ import type { RemindDeps } from "../types";
 import { validateDestination } from "../utils/destination";
 import {
     buildChangesArray,
+    describeFailure,
     validateDateTimeInput,
     validateReminderForUpdate,
 } from "../utils/validation";
@@ -76,15 +77,14 @@ export function createEditModalHandler(deps: RemindDeps): ModalHandler {
 
             try {
                 // 更新
-                const updated = await reminderService.update(reminderId, {
+                const result = await reminderService.update(reminderId, {
                     message: newMessage,
                     remindAt: dateValidation.date?.getTime(),
                 });
 
-                if (!updated) {
+                if (!result.success) {
                     await interaction.editReply({
-                        content:
-                            "❌ リマインダーの更新に失敗しました（見つからないか、権限がありません）。",
+                        content: `❌ ${describeFailure(result.reason)}`,
                     });
                     return;
                 }
@@ -102,11 +102,8 @@ export function createEditModalHandler(deps: RemindDeps): ModalHandler {
                             : undefined,
                 });
 
-                // 元のメッセージを更新（ID表示など）
-                await reminderService.updateOriginalMessageAsEdited(updated);
-
                 const responseEmbed = buildUpdateResponseEmbed(
-                    updated,
+                    result.reminder,
                     changes,
                 );
 

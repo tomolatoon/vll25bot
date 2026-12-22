@@ -1,7 +1,13 @@
 import type { Reminder } from "@db/types";
 import { parseFutureDateTime } from "@lib/parser/date-parser";
-import { CHANGE_MESSAGE_PREVIEW_LENGTH } from "../constants";
-import type { ReminderService } from "../services/reminder-service";
+import {
+    CHANGE_MESSAGE_PREVIEW_LENGTH,
+    REMINDER_MESSAGE_MAX_LENGTH,
+} from "../constants";
+import type {
+    ReminderFailure,
+    ReminderService,
+} from "../services/reminder-service";
 import { truncateText } from "./text";
 
 export type ValidationResult =
@@ -12,8 +18,26 @@ export type DateTimeValidationResult =
     | { success: true; date: Date | undefined }
     | { success: false; error: string };
 
+const FAILURE_MESSAGES: Record<ReminderFailure, string> = {
+    not_found:
+        "リマインダーが見つかりません。すでに送信されたか、解除された可能性があります。",
+    not_owner: "自分が登録したリマインダーのみ編集・解除できます。",
+    wrong_guild: "このサーバーのリマインダーではありません。",
+    sending: "送信中のため変更できません。少し待ってから確認してください。",
+    past_datetime: "未来の日時を指定してください。",
+    datetime_required:
+        "送信に失敗したリマインダーです。もう一度送るには、新しい日時も指定してください。",
+    message_too_long: `メッセージが${REMINDER_MESSAGE_MAX_LENGTH}文字を超えています。短くしたメッセージも指定してください。`,
+};
+
+/** 操作を断った理由を、利用者に見せる文に変える */
+export function describeFailure(reason: ReminderFailure): string {
+    return FAILURE_MESSAGES[reason];
+}
+
 /**
- * 更新用のリマインダー検証（所有権確認など）
+ * 更新用のリマインダー検証
+ * @postcondition 登録者本人が、同じサーバーで、送信中でないリマインダーを操作するときだけ成功する
  */
 export async function validateReminderForUpdate(
     reminderService: ReminderService,
@@ -24,21 +48,19 @@ export async function validateReminderForUpdate(
     const reminder = await reminderService.getReminderById(id);
 
     if (!reminder) {
-        return { success: false, error: "リマインダーが見つかりません。" };
+        return { success: false, error: describeFailure("not_found") };
     }
 
     if (reminder.createdBy !== userId) {
-        return {
-            success: false,
-            error: "自分が登録したリマインダーのみ編集できます。",
-        };
+        return { success: false, error: describeFailure("not_owner") };
     }
 
     if (guildId && reminder.guildId !== guildId) {
-        return {
-            success: false,
-            error: "このサーバーのリマインダーではありません。",
-        };
+        return { success: false, error: describeFailure("wrong_guild") };
+    }
+
+    if (reminder.status === "sending") {
+        return { success: false, error: describeFailure("sending") };
     }
 
     return { success: true, reminder };

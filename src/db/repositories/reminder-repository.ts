@@ -4,6 +4,14 @@ import type { FilterOptions, Reminder, ReminderData } from "@db/types";
 import { logger } from "@lib/logger";
 import { v4 as uuidv4 } from "uuid";
 
+/** 送信待ちに戻すときの配信の状態 */
+const INITIAL_DELIVERY = {
+    status: "pending",
+    attempts: 0,
+    nextAttemptAt: null,
+    lastError: null,
+} as const;
+
 /**
  * リマインダーの保存と取得
  *
@@ -22,6 +30,7 @@ export class ReminderRepository {
         return this.db.transaction(fn)();
     }
 
+    /** @postcondition 送信待ちの行を1つ作って返す */
     create(data: ReminderData & { id?: string; createdAt?: number }): Reminder {
         const reminder: Reminder = {
             ...data,
@@ -30,6 +39,7 @@ export class ReminderRepository {
             replyMessageId: data.replyMessageId ?? null,
             replyChannelId: data.replyChannelId ?? null,
             version: 0,
+            ...INITIAL_DELIVERY,
         };
 
         try {
@@ -88,6 +98,7 @@ export class ReminderRepository {
 
     /**
      * 指定した項目を更新し、version を1つ増やす
+     * remindAt を渡すと、配信の状態を送信待ちに戻す
      * @postcondition 存在しなければ null。更新する項目がなければ現在の値を返す
      * @throws ConcurrencyError 読み込んでから書き込むまでに version が変わったとき
      */
@@ -95,7 +106,11 @@ export class ReminderRepository {
         const existing = this.findById(id);
         if (!existing) return null;
 
-        const entries = Object.entries(data).filter(
+        const changes =
+            data.remindAt === undefined
+                ? data
+                : { ...data, ...INITIAL_DELIVERY };
+        const entries = Object.entries(changes).filter(
             ([, value]) => value !== undefined,
         );
         if (entries.length === 0) return existing;
@@ -124,6 +139,107 @@ export class ReminderRepository {
             if (error instanceof ConcurrencyError) throw error;
             logger.error(`❌ リマインダーの更新に失敗 (id=${id}):`, error);
             throw new DatabaseError("リマインダーの更新に失敗しました", error);
+        }
+    }
+
+    /** @postcondition 送信待ちの行の最も早い期限。送信待ちの行がなければ null */
+    nextDueAt(): number | null {
+        return this.guard("次の期限の取得", () => {
+            const row = this.db
+                .query(
+                    "SELECT MIN(COALESCE(nextAttemptAt, remindAt)) AS dueAt FROM reminders WHERE status = 'pending'",
+                )
+                .get() as { dueAt: number | null };
+            return row.dueAt;
+        });
+    }
+
+    /**
+     * 期限が now 以前の送信待ちの行を取得し、送信中に変える
+     * @postcondition 1つの UPDATE で行うので、同じ行を2回返すことはない
+     */
+    claimDue(now: number): Reminder[] {
+        return this.guard(
+            "期限が来た行の取得",
+            () =>
+                this.db
+                    .query(
+                        `UPDATE reminders SET status = 'sending'
+                        WHERE status = 'pending' AND COALESCE(nextAttemptAt, remindAt) <= ?
+                        RETURNING *`,
+                    )
+                    .all(now) as Reminder[],
+        );
+    }
+
+    /**
+     * 送信中の行をすべて送信待ちに戻す
+     * @precondition 送信を実行していない（起動の直後）
+     * @postcondition 戻した件数を返す
+     */
+    releaseSending(): number {
+        return this.guard(
+            "送信中の行の復帰",
+            () =>
+                this.db
+                    .query(
+                        "UPDATE reminders SET status = 'pending' WHERE status = 'sending'",
+                    )
+                    .run().changes,
+        );
+    }
+
+    /** @postcondition 送信待ちに戻り、失敗の回数が1つ増え、nextAttemptAt に再送される */
+    markRetry(id: string, nextAttemptAt: number, error: string): void {
+        this.guard("再送の予約", () => {
+            this.db
+                .query(
+                    "UPDATE reminders SET status = 'pending', attempts = attempts + 1, nextAttemptAt = ?, lastError = ? WHERE id = ?",
+                )
+                .run(nextAttemptAt, error, id);
+        });
+    }
+
+    /** @postcondition 失敗の状態になり、失敗の回数が1つ増える。見つからなければ null */
+    markFailed(id: string, error: string): Reminder | null {
+        return this.guard(
+            "送信の失敗の記録",
+            () =>
+                this.db
+                    .query(
+                        "UPDATE reminders SET status = 'failed', attempts = attempts + 1, nextAttemptAt = NULL, lastError = ? WHERE id = ? RETURNING *",
+                    )
+                    .get(error, id) as Reminder | null,
+        );
+    }
+
+    /**
+     * 登録メッセージの場所を保存する
+     * @postcondition version と配信の状態は変えない。見つからなければ null
+     */
+    attachReply(
+        id: string,
+        replyMessageId: string,
+        replyChannelId: string,
+    ): Reminder | null {
+        return this.guard(
+            "登録メッセージの場所の保存",
+            () =>
+                this.db
+                    .query(
+                        "UPDATE reminders SET replyMessageId = ?, replyChannelId = ? WHERE id = ? RETURNING *",
+                    )
+                    .get(replyMessageId, replyChannelId, id) as Reminder | null,
+        );
+    }
+
+    /** @throws DatabaseError run が投げたとき（ログにも残す） */
+    private guard<T>(operation: string, run: () => T): T {
+        try {
+            return run();
+        } catch (error) {
+            logger.error(`❌ ${operation}に失敗:`, error);
+            throw new DatabaseError(`${operation}に失敗しました`, error);
         }
     }
 

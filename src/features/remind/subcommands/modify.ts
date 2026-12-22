@@ -12,6 +12,7 @@ import type { RemindDeps, Subcommand } from "../types";
 import { validateDestination } from "../utils/destination";
 import {
     buildChangesArray,
+    describeFailure,
     validateDateTimeInput,
     validateReminderForUpdate,
 } from "../utils/validation";
@@ -118,32 +119,29 @@ export function createModifySubcommand(deps: RemindDeps): Subcommand {
             await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
             try {
-                const updated = await reminderService.update(id, {
+                const result = await reminderService.update(id, {
                     message: newMessage,
                     remindAt: dateValidation.date?.getTime(),
                     channelId: newChannel?.id,
                 });
 
-                if (!updated) {
+                if (!result.success) {
                     await interaction.editReply({
-                        content: "❌ リマインダーの更新に失敗しました。",
+                        content: `❌ ${describeFailure(result.reason)}`,
                     });
                     return;
                 }
 
-                // 5. 変更内容生成
+                // 6. 変更内容生成
                 const changes = buildChangesArray({
                     message: newMessage,
                     remindAt: dateValidation.date,
                     channelId: newChannel?.id,
                 });
 
-                // 6. 元メッセージを更新
-                await reminderService.updateOriginalMessageAsEdited(updated);
-
                 // 7. 応答
                 const responseEmbed = buildUpdateResponseEmbed(
-                    updated,
+                    result.reminder,
                     changes,
                 );
 

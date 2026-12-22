@@ -108,8 +108,10 @@ export function buildSelectMenu(
 
         const emoji = NUMBER_EMOJIS[index] || `#${index + 1}`;
 
+        const failure = r.status === "failed" ? " ⚠️ 送信失敗" : "";
+
         return {
-            label: `${emoji} ${dateStr}`,
+            label: `${emoji} ${dateStr}${failure}`,
             description: msgPreview,
             value: r.id,
             default: r.id === selectedId,

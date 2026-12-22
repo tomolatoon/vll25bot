@@ -30,10 +30,7 @@ export function createEditHandler(deps: RemindDeps): ButtonHandler {
                 return;
             }
 
-            const modal = buildEditReminderModal(
-                reminderId,
-                validation.reminder.message,
-            );
+            const modal = buildEditReminderModal(validation.reminder);
             await interaction.showModal(modal);
         },
     };

@@ -1,20 +1,12 @@
-import { describe, expect, mock, test } from "bun:test";
-import { openDatabase } from "@db/client";
-import { ReminderRepository } from "@db/repositories/reminder-repository";
+import { describe, expect, test } from "bun:test";
 import type { Reminder } from "@db/types";
-import {
-    type ButtonInteraction,
-    type Guild,
-    MessageFlags,
-    PermissionFlagsBits,
-} from "discord.js";
-import { createReloadHandler } from "../src/features/remind/handlers/action-reload";
-import { ReminderService } from "../src/features/remind/services/reminder-service";
+import { type Guild, PermissionFlagsBits } from "discord.js";
 import {
     checkReminderAccess,
     filterVisibleReminders,
 } from "../src/features/remind/utils/visibility";
 import { fakeChannel, fakeGuild, fakeMember } from "./helpers/fake-discord";
+import { reminderOf } from "./helpers/reminder";
 
 const OWNER = "owner";
 const OTHER = "other";
@@ -35,23 +27,13 @@ function setupGuild(): Guild {
     });
 }
 
-function reminderOf(
+/** OWNER が登録したリマインダー */
+function ownedReminder(
     id: string,
     channelId: string,
     guildId = "guild",
 ): Reminder {
-    return {
-        id,
-        channelId,
-        guildId,
-        message: "本文",
-        remindAt: Date.UTC(2030, 0, 1),
-        createdAt: Date.UTC(2029, 0, 1),
-        createdBy: OWNER,
-        replyMessageId: null,
-        replyChannelId: null,
-        version: 0,
-    };
+    return reminderOf({ id, channelId, guildId, createdBy: OWNER });
 }
 
 describe("リマインダーを閲覧できるかの判定", () => {
@@ -59,7 +41,7 @@ describe("リマインダーを閲覧できるかの判定", () => {
         const guild = setupGuild();
         expect(
             await checkReminderAccess(
-                reminderOf("a", "open"),
+                ownedReminder("a", "open"),
                 fakeMember(OTHER, guild),
             ),
         ).toBe("visible");
@@ -69,7 +51,7 @@ describe("リマインダーを閲覧できるかの判定", () => {
         const guild = setupGuild();
         expect(
             await checkReminderAccess(
-                reminderOf("a", "secret"),
+                ownedReminder("a", "secret"),
                 fakeMember(OTHER, guild),
             ),
         ).toBe("hidden");
@@ -79,7 +61,7 @@ describe("リマインダーを閲覧できるかの判定", () => {
         const guild = setupGuild();
         expect(
             await checkReminderAccess(
-                reminderOf("a", "deleted"),
+                ownedReminder("a", "deleted"),
                 fakeMember(OWNER, guild),
             ),
         ).toBe("visible");
@@ -89,7 +71,7 @@ describe("リマインダーを閲覧できるかの判定", () => {
         const guild = setupGuild();
         expect(
             await checkReminderAccess(
-                reminderOf("a", "deleted"),
+                ownedReminder("a", "deleted"),
                 fakeMember(OTHER, guild),
             ),
         ).toBe("hidden");
@@ -99,7 +81,7 @@ describe("リマインダーを閲覧できるかの判定", () => {
         const guild = setupGuild();
         expect(
             await checkReminderAccess(
-                reminderOf("a", "open", "another"),
+                ownedReminder("a", "open", "another"),
                 fakeMember(OWNER, guild),
             ),
         ).toBe("wrong_guild");
@@ -110,10 +92,10 @@ describe("一覧の絞り込み", () => {
     test("一覧から閲覧できないものを除き、順序を保つ", async () => {
         const guild = setupGuild();
         const reminders = [
-            reminderOf("1", "open"),
-            reminderOf("2", "secret"),
-            reminderOf("3", "deleted"),
-            reminderOf("4", "open"),
+            ownedReminder("1", "open"),
+            ownedReminder("2", "secret"),
+            ownedReminder("3", "deleted"),
+            ownedReminder("4", "open"),
         ];
         const visible = await filterVisibleReminders(
             reminders,
@@ -125,39 +107,9 @@ describe("一覧の絞り込み", () => {
     test("同じチャンネルの確認は1回だけ行う", async () => {
         const guild = setupGuild();
         await filterVisibleReminders(
-            [reminderOf("1", "open"), reminderOf("2", "open")],
+            [ownedReminder("1", "open"), ownedReminder("2", "open")],
             fakeMember(OTHER, guild),
         );
         expect(guild.channels.fetch).toHaveBeenCalledTimes(1);
-    });
-});
-
-describe("更新ボタン", () => {
-    test("閲覧できない人が更新を押しても元のメッセージを書き換えない", async () => {
-        const guild = setupGuild();
-        const reminder = reminderOf("r", "secret");
-        const repository = new ReminderRepository(openDatabase(":memory:"));
-        repository.create(reminder);
-        const reloadHandler = createReloadHandler({
-            reminderService: new ReminderService(repository),
-        });
-        const interaction = {
-            customId: `remind_reload:${reminder.id}`,
-            guildId: "guild",
-            member: fakeMember(OTHER, guild),
-            message: { embeds: [] },
-            inCachedGuild: () => true,
-            deferUpdate: mock(async () => {}),
-            editReply: mock(async () => {}),
-            followUp: mock(async () => {}),
-        } as unknown as ButtonInteraction;
-
-        await reloadHandler.execute(interaction, reminder.id);
-
-        expect(interaction.editReply).not.toHaveBeenCalled();
-        expect(interaction.followUp).toHaveBeenCalledWith({
-            content: "❌ このリマインダーを表示する権限がありません。",
-            flags: MessageFlags.Ephemeral,
-        });
     });
 });

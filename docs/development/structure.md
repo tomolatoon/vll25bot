@@ -60,6 +60,11 @@ src/features/
     ├── components/       # UIコンポーネント (Embed, Button, Modalビルダー)
     ├── handlers/         # インタラクションハンドラー (ボタン/モーダル操作)
     ├── services/         # ビジネスロジック
+    │   ├── reminder-service.ts  # 登録、編集、解除、参照
+    │   ├── scheduler.ts         # 期限の監視と再送 (discord.js に依存しない)
+    │   ├── notifier.ts          # Discord への送信と登録メッセージの更新
+    │   ├── renderer.ts          # 一覧の描画
+    │   └── migration.ts         # reminders.json の取り込み
     ├── utils/            # 機能固有のユーティリティ
     ├── constants.ts      # 定数定義 (ID, カラー, タイマー, 表示制限)
     ├── types.ts          # 機能固有の型 (RemindDeps, Subcommand)
