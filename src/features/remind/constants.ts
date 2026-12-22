@@ -74,3 +74,7 @@ export const NUMBER_EMOJIS = [
     "9️⃣",
     "🔟",
 ] as const;
+
+// ─── 移行 ───
+/** 旧形式のリマインダーのファイル名（起動時に DB へ取り込む） */
+export const LEGACY_JSON_FILE_NAME = "reminders.json";

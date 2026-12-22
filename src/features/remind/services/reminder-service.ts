@@ -1,3 +1,5 @@
+import { env } from "@config/env";
+import { openDatabase } from "@db/client";
 import { ConcurrencyError } from "@db/errors";
 import { ReminderRepository } from "@db/repositories/reminder-repository";
 import type { Reminder, ReminderData } from "@db/types";
@@ -25,22 +27,12 @@ import {
 } from "../constants";
 
 export class ReminderService {
-    private static instance: ReminderService;
     private client: Client | null = null;
     private checkInterval: ReturnType<typeof setInterval> | null = null;
     private scheduledTasks = new Map<string, ReturnType<typeof setTimeout>>();
-    private repository: ReminderRepository;
 
-    private constructor() {
-        this.repository = new ReminderRepository();
-    }
-
-    public static getInstance(): ReminderService {
-        if (!ReminderService.instance) {
-            ReminderService.instance = new ReminderService();
-        }
-        return ReminderService.instance;
-    }
+    /** @precondition repository はマイグレーション済みの DB を使う */
+    constructor(public readonly repository: ReminderRepository) {}
 
     public setClient(client: Client) {
         this.client = client;
@@ -376,4 +368,7 @@ export class ReminderService {
     }
 }
 
-export const reminderService = ReminderService.getInstance();
+// 機能の明示的な登録（第2段階 Task 4）までの間だけ、ここで DB を開く
+export const reminderService = new ReminderService(
+    new ReminderRepository(openDatabase(env.DATABASE_PATH)),
+);

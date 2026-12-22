@@ -1,33 +1,35 @@
-import { db } from "@db/client";
-import type { Reminder } from "@db/types";
+/**
+ * check_db.ts - DB に登録されているリマインダーを一覧表示する
+ *
+ * 実行: bun run src/scripts/check_db.ts
+ */
+import { env } from "@config/env";
+import { openDatabase } from "@db/client";
+import { ReminderRepository } from "@db/repositories/reminder-repository";
 import { logger } from "@lib/logger";
 
-type ReminderRow = Reminder;
+/** 表示する ID の文字数 */
+const ID_PREVIEW_LENGTH = 8;
 
 logger.info("🔍 データベースの内容を確認します...");
 
+const db = openDatabase(env.DATABASE_PATH);
 try {
-    const count = db.get<{ count: number }>(
-        "SELECT COUNT(*) as count FROM reminders",
-    );
-    logger.info(`📊 登録総数: ${count?.count ?? 0} 件`);
+    const reminders = new ReminderRepository(db).findAll();
+    logger.info(`📊 登録総数: ${reminders.length} 件`);
 
-    const reminders = db.query<ReminderRow>(
-        "SELECT * FROM reminders ORDER BY remindAt ASC",
-    );
-
-    if (reminders.length > 0) {
-        logger.info("\n📋 リマインダー一覧:");
-        for (const r of reminders) {
-            const date = new Date(r.remindAt).toLocaleString("ja-JP");
-            logger.info(
-                `[${date}] ID:${r.id.substring(0, 8)}... Channel:${r.channelId} User:${r.createdBy}`,
-            );
-            logger.info(`   Message: ${r.message}`);
-        }
-    } else {
-        logger.info("\n(リマインダーはありません)");
+    if (reminders.length === 0) {
+        logger.info("(リマインダーはありません)");
+    }
+    for (const r of reminders) {
+        const date = new Date(r.remindAt).toLocaleString("ja-JP");
+        logger.info(
+            `[${date}] ID:${r.id.substring(0, ID_PREVIEW_LENGTH)}... Channel:${r.channelId} User:${r.createdBy}`,
+        );
+        logger.info(`   Message: ${r.message}`);
     }
 } catch (e) {
     logger.error("❌ エラーが発生しました:", e);
+} finally {
+    db.close();
 }
