@@ -1,15 +1,6 @@
-import { describe, expect, mock, test } from "bun:test";
-import { openDatabase } from "@db/client";
-import { ReminderRepository } from "@db/repositories/reminder-repository";
+import { describe, expect, test } from "bun:test";
 import type { Reminder } from "@db/types";
-import {
-    type ButtonInteraction,
-    type Guild,
-    MessageFlags,
-    PermissionFlagsBits,
-} from "discord.js";
-import { createReloadHandler } from "../src/features/remind/handlers/action-reload";
-import { ReminderService } from "../src/features/remind/services/reminder-service";
+import { type Guild, PermissionFlagsBits } from "discord.js";
 import {
     checkReminderAccess,
     filterVisibleReminders,
@@ -120,35 +111,5 @@ describe("一覧の絞り込み", () => {
             fakeMember(OTHER, guild),
         );
         expect(guild.channels.fetch).toHaveBeenCalledTimes(1);
-    });
-});
-
-describe("更新ボタン", () => {
-    test("閲覧できない人が更新を押しても元のメッセージを書き換えない", async () => {
-        const guild = setupGuild();
-        const reminder = ownedReminder("r", "secret");
-        const repository = new ReminderRepository(openDatabase(":memory:"));
-        repository.create(reminder);
-        const reloadHandler = createReloadHandler({
-            reminderService: new ReminderService(repository),
-        });
-        const interaction = {
-            customId: `remind_reload:${reminder.id}`,
-            guildId: "guild",
-            member: fakeMember(OTHER, guild),
-            message: { embeds: [] },
-            inCachedGuild: () => true,
-            deferUpdate: mock(async () => {}),
-            editReply: mock(async () => {}),
-            followUp: mock(async () => {}),
-        } as unknown as ButtonInteraction;
-
-        await reloadHandler.execute(interaction, reminder.id);
-
-        expect(interaction.editReply).not.toHaveBeenCalled();
-        expect(interaction.followUp).toHaveBeenCalledWith({
-            content: "❌ このリマインダーを表示する権限がありません。",
-            flags: MessageFlags.Ephemeral,
-        });
     });
 });

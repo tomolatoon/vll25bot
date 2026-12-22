@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import type { Reminder } from "@db/types";
 import type { ModalBuilder } from "discord.js";
-import { buildReminderDetailEmbed } from "../src/features/remind/components/embeds";
+import { buildSelectMenu } from "../src/features/remind/components/actions";
+import {
+    buildFailedReminderEmbed,
+    buildListEmbed,
+    buildReminderDetailEmbed,
+} from "../src/features/remind/components/embeds";
 import { buildEditReminderModal } from "../src/features/remind/components/modals";
+import type { ListState } from "../src/features/remind/utils/list";
 import { buildChangesArray } from "../src/features/remind/utils/validation";
 import { reminderOf } from "./helpers/reminder";
 
@@ -68,5 +75,40 @@ describe("リマインダーの表示", () => {
         const input = messageInputOf(buildEditReminderModal("id", "本文"));
         expect(input.value).toBe("本文");
         expect(input.label).toBe("メッセージ");
+    });
+});
+
+describe("送信に失敗したリマインダーの表示", () => {
+    const failed = reminderOf({
+        status: "failed",
+        lastError: "送信先のチャンネルが見つかりません。",
+    });
+    const state = { page: 0, order: "asc", guildId: "guild" } as ListState;
+
+    test("詳細と一覧に失敗の理由を表示する", () => {
+        for (const embed of [
+            buildReminderDetailEmbed(failed),
+            buildListEmbed([failed], state, 1),
+        ]) {
+            expect(JSON.stringify(embed.toJSON())).toContain(
+                "送信先のチャンネルが見つかりません。",
+            );
+        }
+    });
+
+    test("選択メニューの項目に、失敗したことを表示する", () => {
+        const labelOf = (reminder: Reminder) =>
+            buildSelectMenu([reminder], state).components[0]?.options[0]?.data
+                .label;
+        expect(labelOf(failed)).toContain("送信失敗");
+        expect(labelOf(reminderOf())).not.toContain("送信失敗");
+    });
+
+    test("長い本文でも、失敗の表示を組み立てられる", () => {
+        const embed = buildFailedReminderEmbed({
+            ...failed,
+            message: "あ".repeat(6000),
+        });
+        expect(embed.data.description).toHaveLength(2000);
     });
 });

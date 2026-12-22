@@ -97,6 +97,13 @@ ${reminder.message}`)
             },
         );
 
+    if (reminder.status === "failed") {
+        embed.addFields({
+            name: "⚠️ 送信失敗",
+            value: failureReasonOf(reminder),
+        });
+    }
+
     if (reminder.replyMessageId && reminder.replyChannelId) {
         const messageLink = `https://discord.com/channels/${reminder.guildId}/${reminder.replyChannelId}/${reminder.replyMessageId}`;
         embed.addFields({
@@ -176,6 +183,21 @@ export function buildExecutedReminderEmbed(reminder: Reminder): EmbedBuilder {
         );
 }
 
+/** 送信に失敗した理由 */
+function failureReasonOf(reminder: Reminder): string {
+    return reminder.lastError ?? "不明なエラーです。";
+}
+
+/**
+ * 登録メッセージに表示する、現在の状態のEmbedを生成
+ * @postcondition 送信に失敗していれば失敗の表示、それ以外は登録済みの表示を返す
+ */
+export function buildCurrentReminderEmbed(reminder: Reminder): EmbedBuilder {
+    return reminder.status === "failed"
+        ? buildFailedReminderEmbed(reminder)
+        : buildReminderEmbed(reminder);
+}
+
 /**
  * 送信に失敗したリマインダーのEmbedを生成
  * @precondition reminder.status は failed である
@@ -192,7 +214,7 @@ export function buildFailedReminderEmbed(reminder: Reminder): EmbedBuilder {
         .addFields(
             {
                 name: "❌ 理由",
-                value: reminder.lastError ?? "不明なエラー",
+                value: failureReasonOf(reminder),
             },
             {
                 name: "📅 日時",
@@ -206,7 +228,7 @@ export function buildFailedReminderEmbed(reminder: Reminder): EmbedBuilder {
             },
             {
                 name: "🔁 もう一度送るには",
-                value: "「編集」から新しい日時を指定してください。",
+                value: "「編集」から新しい日時を指定してください。送信先も変えるときは `/remind modify` を使ってください。",
             },
         );
 }
@@ -285,10 +307,15 @@ export function buildListEmbed(
                 : r.message;
 
         const emoji = NUMBER_EMOJIS[index] || `#${index + 1}`;
+        const failure =
+            r.status === "failed"
+                ? `
+⚠️ 送信失敗: ${failureReasonOf(r)}`
+                : "";
 
         embed.addFields({
             name: `\u200B\n${emoji} \`${r.id}\``,
-            value: `📅 <t:${unixTime}:S> 📢 <#${r.channelId}>\n📝 ${msgPreview}`,
+            value: `📅 <t:${unixTime}:S> 📢 <#${r.channelId}>\n📝 ${msgPreview}${failure}`,
             inline: false,
         });
     });

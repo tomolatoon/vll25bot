@@ -4,14 +4,6 @@ export const REMIND_COLOR_WARN = 0xffff00; // 黄
 export const REMIND_COLOR_ERROR = 0xff0000; // 赤
 export const REMIND_COLOR_INFO = 0x0099ff; // 青
 
-// ─── タイマー関連 ───
-/** リマインダーの定期チェック間隔 (ms) */
-export const CHECK_INTERVAL_MS = 60 * 1000;
-/** 初回チェックまでの遅延 (ms) */
-export const INITIAL_CHECK_DELAY_MS = 1000;
-/** スケジューリングバッファ (ms) */
-export const SCHEDULE_BUFFER_MS = 10 * 1000;
-
 // ─── 送信 ───
 /** 期限の確認の間隔の上限 (ms) */
 export const SCHEDULER_MAX_WAIT_MS = 60 * 1000;

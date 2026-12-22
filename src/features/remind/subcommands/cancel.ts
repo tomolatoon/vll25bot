@@ -6,6 +6,7 @@ import {
 } from "discord.js";
 import { buildCancelSuccessEmbed } from "../components/embeds";
 import type { RemindDeps, Subcommand } from "../types";
+import { describeFailure } from "../utils/validation";
 
 const data = new SlashCommandSubcommandBuilder()
     .setName("cancel")
@@ -35,21 +36,9 @@ export function createCancelSubcommand(deps: RemindDeps): Subcommand {
                 );
 
                 if (!result.success) {
-                    if (result.reason === "not_owner") {
-                        await interaction.editReply({
-                            content:
-                                "❌ 自分が登録したリマインダーのみ解除できます。",
-                        });
-                    } else if (result.reason === "conflict") {
-                        await interaction.editReply({
-                            content:
-                                "⚠️ このリマインダーは他の操作と競合しました。最新の状態を確認してから再度お試しください。",
-                        });
-                    } else {
-                        await interaction.editReply({
-                            content: `❓ リマインダー \`${id}\` は既に解除済みか存在しません。`,
-                        });
-                    }
+                    await interaction.editReply({
+                        content: `❌ ${describeFailure(result.reason)}`,
+                    });
                     return;
                 }
 
