@@ -1,7 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
 import { CustomClient } from "@core/client";
+import { openDatabase } from "@db/client";
+import { ReminderRepository } from "@db/repositories/reminder-repository";
 import type { Reminder } from "@db/types";
-import { reminderService } from "../src/features/remind/services/reminder-service";
+import { ReminderService } from "../src/features/remind/services/reminder-service";
 
 describe("メンションの設定", () => {
     test("Bot の既定ではユーザーへのメンションだけを許可する", () => {
@@ -24,19 +26,16 @@ describe("メンションの設定", () => {
             replyChannelId: null,
             version: 0,
         };
-        const service = reminderService as unknown as {
+        const repository = new ReminderRepository(openDatabase(":memory:"));
+        repository.create(reminder);
+        // 送信処理は private なので、Discord の Client だけを偽物に差し替えて直接呼ぶ
+        const service = new ReminderService(repository) as unknown as {
             client: unknown;
-            repository: {
-                findById: (id: string) => Promise<Reminder | null>;
-                delete: (id: string) => Promise<void>;
-            };
             execute: (reminder: Reminder) => Promise<void>;
         };
         service.client = {
             channels: { fetch: async () => ({ name: "channel", send }) },
         };
-        service.repository.findById = async () => reminder;
-        service.repository.delete = async () => {};
 
         await service.execute(reminder);
 

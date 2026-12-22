@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
+    "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "noEmit": true,
     "types": ["bun"],
@@ -14,9 +15,8 @@
       "@db/*": ["src/db/*"],
       "@features/*": ["src/features/*"],
       "@lib/*": ["src/lib/*"],
-      "@utils/*": ["src/utils/*"],
       "@/*": ["src/*"]
     }
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*", "tests/**/*"]
 }

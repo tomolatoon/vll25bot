@@ -4,7 +4,7 @@
  * 重み付け抽選で運勢を表示。大吉・大凶は出にくい設定。
  */
 
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import {
     type ChatInputCommandInteraction,
     EmbedBuilder,
@@ -14,7 +14,7 @@ import {
 import type { Fortune } from "../types";
 
 // 運勢データ（結果, 絵文字, 色）
-const fortunes: Fortune[] = [
+const fortunes = [
     { result: "大吉", emoji: "🎊", color: 0xffd700 },
     { result: "中吉", emoji: "🎉", color: 0xff8c00 },
     { result: "小吉", emoji: "🌸", color: 0xffc0cb },
@@ -22,7 +22,7 @@ const fortunes: Fortune[] = [
     { result: "末吉", emoji: "🍀", color: 0x87ceeb },
     { result: "凶", emoji: "💧", color: 0x808080 },
     { result: "大凶", emoji: "🌧️", color: 0x4a4a4a },
-] as const;
+] as const satisfies readonly Fortune[];
 
 // 出現確率（%）: 大吉, 中吉, 小吉, 吉, 末吉, 凶, 大凶
 const weights = [5, 15, 20, 25, 20, 14, 1] as const;
@@ -36,9 +36,9 @@ const FALLBACK_FORTUNE_INDEX = 3;
 function drawFortune(): Fortune {
     const rand = Math.random() * TOTAL_WEIGHT;
     let sum = 0;
-    for (const i of [...weights.keys()]) {
-        sum += weights[i];
-        if (rand < sum) return fortunes[i];
+    for (const [i, fortune] of fortunes.entries()) {
+        sum += weights[i] ?? 0;
+        if (rand < sum) return fortune;
     }
     return fortunes[FALLBACK_FORTUNE_INDEX]; // フォールバック: 吉
 }

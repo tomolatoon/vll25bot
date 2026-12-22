@@ -1,5 +1,5 @@
 import type { Reminder } from "@db/types";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import {
     LIST_NAV_NEXT_PREFIX,
     LIST_NAV_PREV_PREFIX,
@@ -44,17 +44,17 @@ export function decodeState(
     state: ListState;
     selectedId?: string;
 } {
-    const parts = customId.split(":");
+    const [prefix = "", page = "", order, selectedId] = customId.split(":");
     return {
-        prefix: parts[0],
+        prefix,
         state: {
-            page: Number.parseInt(parts[1], 10),
-            order: parseSortOrder(parts[2]),
+            page: Number.parseInt(page, 10),
+            order: parseSortOrder(order),
             channelId: defaultChannelId,
             userId: defaultUserId,
             guildId,
         },
-        selectedId: parts[3],
+        selectedId,
     };
 }
 
@@ -98,7 +98,7 @@ export function getNextState(
     customId: string,
 ): ListState {
     const nextState = { ...currentState };
-    const prefix = customId.split(":")[0];
+    const [prefix = ""] = customId.split(":");
 
     // customIdに含まれるアクションキーワードに基づいて次の状態を決定する
     if (prefix === LIST_NAV_PREV_PREFIX) {

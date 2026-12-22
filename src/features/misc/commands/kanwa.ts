@@ -2,7 +2,7 @@
  * kanwa.ts - 閑話休題コマンド
  */
 
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import {
     type ChatInputCommandInteraction,
     MessageFlags,

@@ -1,4 +1,4 @@
-import { describe, expect, test, beforeAll, setSystemTime } from "bun:test";
+import { beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { parseFutureDateTime } from "../src/lib/parser/date-parser";
 
 describe("date-parser", () => {

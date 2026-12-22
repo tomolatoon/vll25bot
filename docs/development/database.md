@@ -5,9 +5,9 @@ vll25bot のデータベース設計とスキーマ定義について説明し�
 ## 概要
 
 - **データベース**: SQLite (bun:sqlite)
-- **ファイルパス**: `data/reminders.db`
+- **ファイルパス**: 環境変数 `DATABASE_PATH`（既定値は `reminders.db`）
 - **パターン**: Repository Pattern
-- **マイグレーション**: 自動マイグレーション（起動時に実行）
+- **マイグレーション**: `openDatabase()` が開くときに適用する（`PRAGMA user_version` でスキーマのバージョンを管理する）
 
 ## スキーマ定義
 
@@ -85,34 +85,26 @@ export interface FilterOptions {
 
 ## マイグレーション
 
-データベースのスキーマ変更は、起動時に自動的に適用されます。
+データベースのスキーマ変更は、`openDatabase(path)` が DB を開くときに適用されます。
 
-**ファイル**: `src/db/client.ts`
+**ファイル**: `src/db/migrations.ts`（一覧と適用）、`src/db/client.ts`（`openDatabase`）
 
-### マイグレーション履歴
+### マイグレーション一覧
 
-#### 1. replyMessageId, replyChannelId カラムの追加 (v2.0.0)
-```typescript
-private migrateAddReplyMessageColumns() {
-    // replyMessageId, replyChannelId カラムを追加
-    // 既存のテーブルにカラムが存在しない場合のみ実行
-}
-```
-
-#### 2. version カラムの追加 (v2.1.0 - Phase 2)
-```typescript
-private migrateAddVersionColumn() {
-    // version カラムを追加（楽観的ロック用）
-    // 既存のレコードは version = 0 で初期化
-}
-```
+| バージョン | 内容 |
+|----|------|
+| 1 | `reminders` テーブルを作る。古い形の DB では足りない列（`replyMessageId`、`replyChannelId`、`version`）を足す。`idx_remindAt` を作る |
 
 ### マイグレーションの仕組み
 
-1. Bot起動時に `DatabaseClient.init()` が実行される
-2. `PRAGMA table_info(reminders)` でテーブル構造を確認
-3. 必要なカラムが存在しない場合、`ALTER TABLE` で追加
-4. マイグレーション完了のログを出力
+1. `PRAGMA user_version` で DB のスキーマのバージョンを読む
+2. それより新しいマイグレーションを1件ずつ、トランザクションの中で適用し、`user_version` を進める
+3. 失敗したマイグレーションは取り消され、例外を投げて起動を止める（それより前に成功した分は残る）
+4. 中身のある既存のファイルに適用するときは、適用の前に `VACUUM INTO` で `${path}.v${適用前のバージョン}.bak` にバックアップを作る。同じ名前のファイルがあれば時刻を付ける
+
+### マイグレーションの追加
+
+`MIGRATIONS` の末尾に、`version` を1つ増やした `Migration` を足します。適用済みの項目は書き換えません。
 
 ## Repository Pattern
 
@@ -122,37 +114,41 @@ private migrateAddVersionColumn() {
 
 ### 主要メソッド
 
+メソッドはすべて同期関数です（`bun:sqlite` のトランザクションの中で使えるようにするため）。
+
 ```typescript
 class ReminderRepository {
     // リマインダーを作成（id, createdAt, version は自動設定）
-    async create(data: ReminderData): Promise<Reminder>
+    create(data: ReminderData): Reminder
 
     // IDでリマインダーを取得
-    async findById(id: string): Promise<Reminder | null>
+    findById(id: string): Reminder | null
 
     // フィルタ条件でリマインダーを検索
-    async findAll(filter?: FilterOptions): Promise<Reminder[]>
+    findAll(filter?: FilterOptions): Reminder[]
 
     // リマインダーを更新（楽観的ロックあり）
-    async update(id: string, data: Partial<ReminderData>): Promise<Reminder | null>
+    update(id: string, data: Partial<ReminderData>): Reminder | null
 
     // リマインダーを削除
-    async delete(id: string): Promise<void>
+    delete(id: string): void
 
     // フィルタ条件で一括削除
-    async deleteMany(filter: FilterOptions): Promise<void>
+    deleteMany(filter: FilterOptions): void
 }
 ```
 
 ### 使用例
 
 ```typescript
+import { openDatabase } from "@db/client";
 import { ReminderRepository } from "@db/repositories/reminder-repository";
 
-const repository = new ReminderRepository();
+// Bot では src/index.ts で開いた DB を機能の組み立て関数から渡す
+const repository = new ReminderRepository(openDatabase(":memory:"));
 
 // リマインダーを作成
-const reminder = await repository.create({
+const reminder = repository.create({
     channelId: "123456789",
     message: "会議の時間です",
     remindAt: Date.now() + 3600000, // 1時間後
@@ -161,18 +157,18 @@ const reminder = await repository.create({
 });
 
 // リマインダーを検索
-const reminders = await repository.findAll({
+const reminders = repository.findAll({
     guildId: "guild456",
     minRemindAt: Date.now(),
 });
 
 // リマインダーを更新
-await repository.update(reminder.id, {
+repository.update(reminder.id, {
     message: "重要：会議の時間です",
 });
 
 // リマインダーを削除
-await repository.delete(reminder.id);
+repository.delete(reminder.id);
 ```
 
 ## エラーハンドリング
@@ -201,7 +197,7 @@ class ConcurrencyError extends DatabaseError
 
 ```typescript
 try {
-    await repository.update(id, updates);
+    repository.update(id, updates);
 } catch (error) {
     if (error instanceof ConcurrencyError) {
         // 競合エラー: 他のユーザーが更新済み
@@ -229,9 +225,7 @@ try {
 複数の操作を原子的に実行する場合は、トランザクションを使用します。
 
 ```typescript
-import { db } from "@db/client";
-
-db.transaction(() => {
+repository.transaction(() => {
     // この中の全操作が成功するか、全て失敗するかのいずれか
     repository.update(id1, { ... });
     repository.update(id2, { ... });

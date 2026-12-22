@@ -1,8 +1,6 @@
-import { join } from "node:path";
-import { env } from "@config/env";
-import { Loader } from "@core/loader";
 import { Registry } from "@core/registry";
-import { logger } from "@utils/logger";
+import type { Feature } from "@core/types";
+import { logger } from "@lib/logger";
 import {
     Client,
     GatewayIntentBits,
@@ -13,9 +11,12 @@ import {
 
 export class CustomClient extends Client {
     public readonly registry: Registry;
-    public readonly loader: Loader;
 
-    constructor() {
+    /**
+     * @postcondition features のコマンドとハンドラーを登録し、イベントを受け付ける状態になる
+     * @throws コマンド名かハンドラーの接頭辞が重複しているとき
+     */
+    constructor(features: readonly Feature[] = []) {
         super({
             intents: [
                 GatewayIntentBits.Guilds,
@@ -29,32 +30,51 @@ export class CustomClient extends Client {
         });
 
         this.registry = new Registry();
-        this.loader = new Loader(this.registry);
+        for (const feature of features) {
+            this.registry.registerFeature(feature);
+        }
+        this.registerEvents();
     }
 
-    public async init() {
-        const featuresPath = join(process.cwd(), "src", "features");
-
-        try {
-            await this.loader.loadFeatures(featuresPath);
-            logger.info("📦 機能の読み込みが完了しました");
-        } catch (error) {
-            logger.error("❌ 機能の読み込みに失敗しました:", error);
-            throw error;
+    /**
+     * ログインし、準備ができたら各機能の start を登録した順に呼ぶ
+     * @postcondition すべての機能の start が終わってから解決する
+     * @throws ログインか、いずれかの機能の start に失敗したとき
+     */
+    public async start(token: string): Promise<void> {
+        const ready = new Promise<Client<true>>((resolve) => {
+            this.once("clientReady", resolve);
+        });
+        await this.login(token);
+        const client = await ready;
+        for (const feature of this.registry.features) {
+            await feature.start?.(client);
+            logger.info(`📦 機能を開始しました: ${feature.name}`);
         }
+    }
 
-        this.registerEvents();
-
-        await this.login(env.DISCORD_TOKEN);
+    /**
+     * 各機能の stop を登録と逆の順に呼ぶ
+     * @postcondition 失敗した機能があっても残りの stop を呼ぶ
+     * @throws いずれかの stop に失敗したとき（すべて呼んだあとで最初の失敗を投げる）
+     */
+    public async stopFeatures(): Promise<void> {
+        let firstError: unknown;
+        for (const feature of [...this.registry.features].reverse()) {
+            try {
+                await feature.stop?.();
+            } catch (error) {
+                logger.error(`❌ 機能の停止に失敗: ${feature.name}`, error);
+                firstError ??= error;
+            }
+        }
+        if (firstError !== undefined) throw firstError;
     }
 
     private registerEvents() {
         this.on("clientReady", async () => {
             logger.info(`✅ ${this.user?.tag} がオンラインになりました！`);
             logger.info(`🤖 ${this.guilds.cache.size} サーバーに接続中`);
-
-            // 各フィーチャーの setup を実行
-            await this.registry.runSetups(this);
         });
 
         this.on("interactionCreate", async (interaction) => {

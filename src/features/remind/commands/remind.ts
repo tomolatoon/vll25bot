@@ -3,44 +3,39 @@ import {
     type ChatInputCommandInteraction,
     SlashCommandBuilder,
 } from "discord.js";
-import add from "../subcommands/add";
-import cancel from "../subcommands/cancel";
-import list from "../subcommands/list";
-import modify from "../subcommands/modify";
-import show from "../subcommands/show";
+import { createAddSubcommand } from "../subcommands/add";
+import { createCancelSubcommand } from "../subcommands/cancel";
+import { createListSubcommand } from "../subcommands/list";
+import { createModifySubcommand } from "../subcommands/modify";
+import { createShowSubcommand } from "../subcommands/show";
+import type { RemindDeps } from "../types";
 
-const data = new SlashCommandBuilder()
-    .setName("remind")
-    .setDescription("リマインダーを管理します")
-    .addSubcommand(add.data)
-    .addSubcommand(cancel.data)
-    .addSubcommand(list.data)
-    .addSubcommand(modify.data)
-    .addSubcommand(show.data);
+/**
+ * /remind コマンドを組み立てる
+ * @postcondition サブコマンドの名前で振り分けるコマンドを返す
+ */
+export function createRemindCommand(deps: RemindDeps): Command {
+    const subcommands = [
+        createAddSubcommand(deps),
+        createCancelSubcommand(deps),
+        createListSubcommand(deps),
+        createModifySubcommand(deps),
+        createShowSubcommand(deps),
+    ];
 
-async function execute(interaction: ChatInputCommandInteraction) {
-    const subcommand = interaction.options.getSubcommand();
-
-    switch (subcommand) {
-        case "add":
-            await add.execute(interaction);
-            break;
-        case "cancel":
-            await cancel.execute(interaction);
-            break;
-        case "list":
-            await list.execute(interaction);
-            break;
-        case "modify":
-            await modify.execute(interaction);
-            break;
-        case "show":
-            await show.execute(interaction);
-            break;
-        default:
-            // 通常到達しない
-            break;
+    const data = new SlashCommandBuilder()
+        .setName("remind")
+        .setDescription("リマインダーを管理します");
+    for (const subcommand of subcommands) {
+        data.addSubcommand(subcommand.data);
     }
-}
+    const byName = new Map(subcommands.map((s) => [s.data.name, s]));
 
-export default { data, execute } as Command;
+    return {
+        data,
+        async execute(interaction: ChatInputCommandInteraction) {
+            const subcommand = byName.get(interaction.options.getSubcommand());
+            await subcommand?.execute(interaction);
+        },
+    };
+}

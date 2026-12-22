@@ -21,7 +21,7 @@ The project follows a **Vertical Slice Architecture** — code is organized by f
 ```
 src/
 ├── config/              # Environment variables (Zod validated)
-├── core/                # Framework core (Client, Loader, Registry, Types)
+├── core/                # Framework core (Client, Registry, Shutdown, Types)
 ├── db/                  # Data access layer (Client, Repositories)
 ├── features/            # Feature domains (see structure.md for details)
 │   └── [feature]/
@@ -29,7 +29,7 @@ src/
 │       ├── handlers/    #   Interaction handlers
 │       ├── services/    #   Domain logic
 │       ├── components/  #   UI builders
-│       └── ...          #   constants.ts, types.ts, setup.ts, utils/
+│       └── ...          #   index.ts, constants.ts, types.ts, subcommands/, utils/
 ├── lib/                 # Shared utilities (logger, date parser)
 └── index.ts             # Application entry point
 ```

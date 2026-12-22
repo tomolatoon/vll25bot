@@ -1,7 +1,7 @@
 import { ConcurrencyError } from "@db/errors";
-import { ReminderRepository } from "@db/repositories/reminder-repository";
+import type { ReminderRepository } from "@db/repositories/reminder-repository";
 import type { Reminder, ReminderData } from "@db/types";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import type {
     ActionRowBuilder,
     Client,
@@ -25,36 +25,45 @@ import {
 } from "../constants";
 
 export class ReminderService {
-    private static instance: ReminderService;
     private client: Client | null = null;
     private checkInterval: ReturnType<typeof setInterval> | null = null;
     private scheduledTasks = new Map<string, ReturnType<typeof setTimeout>>();
-    private repository: ReminderRepository;
 
-    private constructor() {
-        this.repository = new ReminderRepository();
-    }
+    /** @precondition repository はマイグレーション済みの DB を使う */
+    constructor(public readonly repository: ReminderRepository) {}
 
-    public static getInstance(): ReminderService {
-        if (!ReminderService.instance) {
-            ReminderService.instance = new ReminderService();
-        }
-        return ReminderService.instance;
-    }
+    private initialCheck: ReturnType<typeof setTimeout> | null = null;
 
-    public setClient(client: Client) {
+    /**
+     * 送信の監視を始める
+     * @postcondition 定期的に期限を確かめ、近いものの送信を予約する
+     */
+    public start(client: Client) {
         this.client = client;
-        this.startScheduler();
-    }
-
-    private startScheduler() {
-        if (this.checkInterval) clearInterval(this.checkInterval);
+        this.stop();
 
         this.checkInterval = setInterval(() => {
             this.checkReminders();
         }, CHECK_INTERVAL_MS);
+        this.initialCheck = setTimeout(
+            () => this.checkReminders(),
+            INITIAL_CHECK_DELAY_MS,
+        );
+    }
 
-        setTimeout(() => this.checkReminders(), INITIAL_CHECK_DELAY_MS);
+    /**
+     * 送信の監視と予約をすべて止める
+     * @postcondition タイマーが1つも残らない。DB の内容は変えない
+     */
+    public stop() {
+        if (this.checkInterval) clearInterval(this.checkInterval);
+        if (this.initialCheck) clearTimeout(this.initialCheck);
+        this.checkInterval = null;
+        this.initialCheck = null;
+        for (const timer of this.scheduledTasks.values()) {
+            clearTimeout(timer);
+        }
+        this.scheduledTasks.clear();
     }
 
     public async create(
@@ -68,7 +77,7 @@ export class ReminderService {
         if (remindAt <= new Date()) return null;
 
         try {
-            const reminder = await this.repository.create({
+            const reminder = this.repository.create({
                 channelId,
                 message,
                 remindAt: remindAt.getTime(),
@@ -149,7 +158,7 @@ export class ReminderService {
         updates: Partial<ReminderData>,
     ): Promise<Reminder | null> {
         try {
-            const existing = await this.repository.findById(id);
+            const existing = this.repository.findById(id);
             if (!existing) return null;
 
             // remindAtを更新する場合、過去の日時でないか検証
@@ -162,7 +171,7 @@ export class ReminderService {
             this.clearScheduledTask(id);
 
             // 更新を実行（更新後のオブジェクトが返される）
-            const updated = await this.repository.update(id, updates);
+            const updated = this.repository.update(id, updates);
             if (!updated) return null;
 
             // 再スケジュール
@@ -194,7 +203,7 @@ export class ReminderService {
         | { success: false; reason: string }
     > {
         try {
-            const reminder = await this.repository.findById(id);
+            const reminder = this.repository.findById(id);
             if (!reminder) return { success: false, reason: "not_found" };
 
             if (guildId && reminder.guildId !== guildId) {
@@ -207,7 +216,7 @@ export class ReminderService {
             // メモリから削除
             this.clearScheduledTask(id);
 
-            await this.repository.delete(id);
+            this.repository.delete(id);
             logger.info(`🗑️ リマインダー削除: ${id}`);
 
             // 元のメッセージを「キャンセル済み」に更新
@@ -227,14 +236,14 @@ export class ReminderService {
     // 強制キャンセル（管理者やタスク完了時など）
     private async forceCancel(id: string) {
         this.clearScheduledTask(id);
-        await this.repository.delete(id);
+        this.repository.delete(id);
     }
 
     /**
      * リマインダーを削除する（権限チェックなどは呼び出し元で行うこと）
      */
     public async delete(id: string): Promise<void> {
-        const reminder = await this.repository.findById(id);
+        const reminder = this.repository.findById(id);
         if (!reminder) {
             logger.debug(
                 `削除対象のリマインダーが見つかりません（既に削除済みの可能性）: ${id}`,
@@ -254,7 +263,7 @@ export class ReminderService {
         const threshold = now + CHECK_INTERVAL_MS + SCHEDULE_BUFFER_MS;
 
         try {
-            const tasks = await this.repository.findAll({
+            const tasks = this.repository.findAll({
                 maxRemindAt: threshold,
             });
 
@@ -312,7 +321,7 @@ export class ReminderService {
         }
 
         // 再取得して、存在し変更されていないことを確認
-        const fresh = await this.repository.findById(reminder.id);
+        const fresh = this.repository.findById(reminder.id);
         if (!fresh) {
             logger.warn(
                 `⚠️ リマインダー ${reminder.id} が見つかりません (削除済み?)`,
@@ -375,5 +384,3 @@ export class ReminderService {
         return this.repository.findAll({ guildId });
     }
 }
-
-export const reminderService = ReminderService.getInstance();

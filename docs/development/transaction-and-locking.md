@@ -21,10 +21,10 @@ Phase 2 の実装により、以下の機能が追加されました：
 
 ### 実装
 
-**ファイル**: `src/db/client.ts`
+**ファイル**: `src/db/repositories/reminder-repository.ts`
 
 ```typescript
-export class DatabaseClient {
+export class ReminderRepository {
     /**
      * トランザクション内で複数のDB操作を実行する
      * @param fn - トランザクション内で実行する関数
@@ -42,10 +42,8 @@ export class DatabaseClient {
 #### 基本的な使い方
 
 ```typescript
-import { db } from "@db/client";
-
 // 複数の操作を原子的に実行
-db.transaction(() => {
+repository.transaction(() => {
     repository.update(id1, { message: "更新1" });
     repository.update(id2, { message: "更新2" });
     // 両方成功するか、両方失敗するか
@@ -56,7 +54,7 @@ db.transaction(() => {
 
 ```typescript
 try {
-    const result = db.transaction(() => {
+    const result = repository.transaction(() => {
         const reminder1 = repository.update(id1, { ... });
         const reminder2 = repository.update(id2, { ... });
         return { reminder1, reminder2 };
@@ -71,12 +69,12 @@ try {
 #### 実用例: 複数リマインダーの一括移動
 
 ```typescript
-async function moveRemindersToChannel(
+function moveRemindersToChannel(
     guildId: string,
     oldChannelId: string,
     newChannelId: string
-): Promise<number> {
-    return db.transaction(() => {
+): number {
+    return repository.transaction(() => {
         const reminders = repository.findAll({
             guildId,
             channelId: oldChannelId
@@ -149,59 +147,33 @@ CREATE TABLE reminders (
 **ファイル**: `src/db/repositories/reminder-repository.ts`
 
 ```typescript
-async update(
-    id: string,
-    data: Partial<ReminderData>,
-): Promise<Reminder | null> {
+update(id: string, data: Partial<ReminderData>): Reminder | null {
     // 更新前のデータを取得（現在の version を確認）
-    const existing = await this.findById(id);
+    const existing = this.findById(id);
     if (!existing) return null;
 
-    const updates: string[] = [];
-    const params: (string | number | null)[] = [];
-
-    for (const [key, value] of Object.entries(data)) {
-        if (value !== undefined) {
-            updates.push(`${key} = ?`);
-            params.push(value);
-        }
-    }
-
-    if (updates.length === 0) return existing;
+    const entries = Object.entries(data).filter(([, value]) => value !== undefined);
+    if (entries.length === 0) return existing;
 
     // version を自動インクリメント
-    updates.push("version = version + 1");
+    const assignments = entries.map(([key]) => `${key} = ?`);
+    assignments.push("version = version + 1");
 
     // WHERE 句で現在の version を確認（楽観的ロック）
-    params.push(id);
-    params.push(existing.version);
+    const result = this.db
+        .query(`UPDATE reminders SET ${assignments.join(", ")} WHERE id = ? AND version = ?`)
+        .run(...entries.map(([, value]) => value), id, existing.version);
 
-    const sql = `UPDATE reminders SET ${updates.join(", ")} WHERE id = ? AND version = ?`;
-
-    try {
-        const result = db.run(sql, params);
-
-        // 更新行数が 0 = version が一致しない = 競合発生
-        if (result.changes === 0) {
-            throw new ConcurrencyError(
-                "リマインダーが他のユーザーによって更新されました。"
-            );
-        }
-
-        // 更新後のオブジェクトを返す
-        return {
-            ...existing,
-            ...data,
-            version: existing.version + 1,
-        };
-    } catch (error) {
-        if (error instanceof ConcurrencyError) {
-            throw error;
-        }
-        throw new DatabaseError("更新に失敗しました", error);
+    // 更新行数が 0 = version が一致しない = 競合発生
+    if (result.changes === 0) {
+        throw new ConcurrencyError("リマインダーが他のユーザーによって更新されました。");
     }
+    return { ...existing, ...Object.fromEntries(entries), version: existing.version + 1 };
 }
 ```
+
+> 現在の `update()` は、読み込みと書き込みの間にほかの処理が割り込めないため、競合はほとんど起きません。
+> 画面で読んだときの `version` を渡して競合を検出する API は、第4段階で加えます。
 
 #### Service 層
 
@@ -215,12 +187,12 @@ public async update(
     updates: Partial<ReminderData>,
 ): Promise<Reminder | null> {
     try {
-        const existing = await this.repository.findById(id);
+        const existing = this.repository.findById(id);
         if (!existing) return null;
 
         // ... バリデーション ...
 
-        const updated = await this.repository.update(id, updates);
+        const updated = this.repository.update(id, updates);
         return updated;
     } catch (error) {
         // 楽観的ロック競合エラーは呼び出し元で処理するため再スロー
@@ -296,57 +268,20 @@ vll25bot のような Discord Bot では、同じリマインダーを複数ユ�
 
 ### 楽観的ロックのテスト例
 
-```typescript
-import { describe, test, expect } from "bun:test";
-import { ReminderRepository } from "@db/repositories/reminder-repository";
-import { ConcurrencyError } from "@db/errors";
-
-describe("楽観的ロック", () => {
-    test("競合時に ConcurrencyError をスロー", async () => {
-        const repository = new ReminderRepository();
-
-        // リマインダーを作成
-        const reminder = await repository.create({
-            channelId: "123",
-            message: "テスト",
-            remindAt: Date.now() + 3600000,
-            createdBy: "user1",
-            guildId: "guild1",
-        });
-
-        // 同じレコードを2回取得（2つの編集セッションをシミュレート）
-        const session1 = await repository.findById(reminder.id);
-        const session2 = await repository.findById(reminder.id);
-
-        expect(session1?.version).toBe(0);
-        expect(session2?.version).toBe(0);
-
-        // session1 で更新成功
-        const updated1 = await repository.update(session1!.id, {
-            message: "変更1"
-        });
-        expect(updated1?.version).toBe(1);
-
-        // session2 で更新しようとすると、version が古いため失敗
-        await expect(
-            repository.update(session2!.id, { message: "変更2" })
-        ).rejects.toThrow(ConcurrencyError);
-    });
-});
-```
+version を渡す更新の API（第4段階）を加えるときに、`tests/` にテストを書きます。
 
 ### トランザクションのテスト例
 
 ```typescript
-test("トランザクション: エラー時にロールバック", async () => {
-    const repository = new ReminderRepository();
+test("トランザクション: エラー時にロールバック", () => {
+    const repository = new ReminderRepository(openDatabase(":memory:"));
 
     // リマインダーを2つ作成
-    const reminder1 = await repository.create({ ... });
-    const reminder2 = await repository.create({ ... });
+    const reminder1 = repository.create({ ... });
+    const reminder2 = repository.create({ ... });
 
     try {
-        db.transaction(() => {
+        repository.transaction(() => {
             repository.update(reminder1.id, { message: "更新1" });
 
             // 意図的にエラーを発生させる
@@ -359,8 +294,8 @@ test("トランザクション: エラー時にロールバック", async () => 
     }
 
     // 両方のリマインダーが元のまま（ロールバックされている）
-    const check1 = await repository.findById(reminder1.id);
-    const check2 = await repository.findById(reminder2.id);
+    const check1 = repository.findById(reminder1.id);
+    const check2 = repository.findById(reminder2.id);
 
     expect(check1?.message).not.toBe("更新1");
     expect(check2?.message).not.toBe("更新2");

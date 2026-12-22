@@ -1,31 +1,45 @@
-import { db } from "@db/client";
+import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { ConcurrencyError, DatabaseError } from "@db/errors";
 import type { FilterOptions, Reminder, ReminderData } from "@db/types";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import { v4 as uuidv4 } from "uuid";
 
+/**
+ * リマインダーの保存と取得
+ *
+ * メソッドはすべて同期関数にする。async にすると、トランザクションの中で
+ * await のあとに実行した更新がトランザクションの外に出てしまい、ロールバックされないため。
+ */
 export class ReminderRepository {
-    async create(
-        data: ReminderData & { id?: string; createdAt?: number },
-    ): Promise<Reminder> {
-        const id = data.id || uuidv4();
-        const now = Date.now();
-        const createdAt = data.createdAt || now;
+    /** @precondition db はマイグレーション済みである（openDatabase の戻り値） */
+    constructor(private readonly db: Database) {}
+
+    /**
+     * fn をトランザクションの中で実行する
+     * @postcondition fn が投げたら、fn の中の変更をすべて戻して同じ例外を投げる
+     */
+    transaction<T>(fn: () => T): T {
+        return this.db.transaction(fn)();
+    }
+
+    create(data: ReminderData & { id?: string; createdAt?: number }): Reminder {
         const reminder: Reminder = {
-            id,
-            createdAt,
             ...data,
+            id: data.id || uuidv4(),
+            createdAt: data.createdAt || Date.now(),
             replyMessageId: data.replyMessageId ?? null,
             replyChannelId: data.replyChannelId ?? null,
             version: 0,
         };
 
         try {
-            db.run(
-                `INSERT INTO reminders (
-                    id, channelId, message, remindAt, createdAt, createdBy, guildId, replyMessageId, replyChannelId, version
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [
+            this.db
+                .query(
+                    `INSERT INTO reminders (
+                        id, channelId, message, remindAt, createdAt, createdBy, guildId, replyMessageId, replyChannelId, version
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                )
+                .run(
                     reminder.id,
                     reminder.channelId,
                     reminder.message,
@@ -36,8 +50,7 @@ export class ReminderRepository {
                     reminder.replyMessageId ?? null,
                     reminder.replyChannelId ?? null,
                     reminder.version,
-                ],
-            );
+                );
             return reminder;
         } catch (error) {
             logger.error("❌ リマインダーの作成に失敗:", error);
@@ -45,45 +58,25 @@ export class ReminderRepository {
         }
     }
 
-    async findById(id: string): Promise<Reminder | null> {
+    /** @postcondition 見つからなければ null */
+    findById(id: string): Reminder | null {
         try {
-            const row = db.get<Reminder>(
-                "SELECT * FROM reminders WHERE id = ?",
-                [id],
-            );
-            return row;
+            return this.db
+                .query("SELECT * FROM reminders WHERE id = ?")
+                .get(id) as Reminder | null;
         } catch (error) {
-            // DB操作自体が失敗した場合（レコードが見つからない場合は正常に null を返す）
             logger.error(`❌ リマインダーの検索に失敗 (id=${id}):`, error);
             throw new DatabaseError("リマインダーの検索に失敗しました", error);
         }
     }
 
-    async findAll(filter: FilterOptions = {}): Promise<Reminder[]> {
+    /** @postcondition remindAt の昇順で返す */
+    findAll(filter: FilterOptions = {}): Reminder[] {
         try {
-            let sql = "SELECT * FROM reminders WHERE 1=1";
-            const params: (string | number)[] = [];
-
-            if (filter.channelId) {
-                sql += " AND channelId = ?";
-                params.push(filter.channelId);
-            }
-            if (filter.guildId) {
-                sql += " AND guildId = ?";
-                params.push(filter.guildId);
-            }
-            if (filter.minRemindAt) {
-                sql += " AND remindAt >= ?";
-                params.push(filter.minRemindAt);
-            }
-            if (filter.maxRemindAt) {
-                sql += " AND remindAt <= ?";
-                params.push(filter.maxRemindAt);
-            }
-
-            sql += " ORDER BY remindAt ASC";
-
-            return db.query<Reminder>(sql, params);
+            const { where, params } = buildWhere(filter);
+            return this.db
+                .query(`SELECT * FROM reminders ${where} ORDER BY remindAt ASC`)
+                .all(...params) as Reminder[];
         } catch (error) {
             logger.error("❌ リマインダー一覧の取得に失敗:", error);
             throw new DatabaseError(
@@ -93,99 +86,61 @@ export class ReminderRepository {
         }
     }
 
-    async update(
-        id: string,
-        data: Partial<ReminderData>,
-    ): Promise<Reminder | null> {
-        // 更新前のデータを取得
-        const existing = await this.findById(id);
+    /**
+     * 指定した項目を更新し、version を1つ増やす
+     * @postcondition 存在しなければ null。更新する項目がなければ現在の値を返す
+     * @throws ConcurrencyError 読み込んでから書き込むまでに version が変わったとき
+     */
+    update(id: string, data: Partial<ReminderData>): Reminder | null {
+        const existing = this.findById(id);
         if (!existing) return null;
 
-        const updates: string[] = [];
-        const params: (string | number | null)[] = [];
+        const entries = Object.entries(data).filter(
+            ([, value]) => value !== undefined,
+        );
+        if (entries.length === 0) return existing;
 
-        for (const [key, value] of Object.entries(data)) {
-            if (value !== undefined) {
-                updates.push(`${key} = ?`);
-                params.push(value);
-            }
-        }
-
-        // 更新がない場合は既存のデータを返す
-        if (updates.length === 0) return existing;
-
-        // version を自動インクリメント（楽観的ロック）
-        updates.push("version = version + 1");
-
-        // WHERE 句で現在の version を確認
-        params.push(id);
-        params.push(existing.version);
-
-        const sql = `UPDATE reminders SET ${updates.join(", ")} WHERE id = ? AND version = ?`;
+        const assignments = entries.map(([key]) => `${key} = ?`);
+        assignments.push("version = version + 1");
+        const params = entries.map(([, value]) => value as SQLQueryBindings);
 
         try {
-            const result = db.run(sql, params);
-
-            // 更新行数が 0 の場合は version が一致しない = 他のリクエストが更新済み
+            const result = this.db
+                .query(
+                    `UPDATE reminders SET ${assignments.join(", ")} WHERE id = ? AND version = ?`,
+                )
+                .run(...params, id, existing.version);
             if (result.changes === 0) {
                 throw new ConcurrencyError(
                     "リマインダーが他のユーザーによって更新されました。最新のデータを取得してください。",
                 );
             }
-
-            // undefined の値を除外してから更新後のオブジェクトを構築
-            const cleanedData: Partial<ReminderData> = {};
-            for (const [key, value] of Object.entries(data)) {
-                if (value !== undefined) {
-                    cleanedData[key as keyof ReminderData] = value as never;
-                }
-            }
-
-            // 更新後のオブジェクトを構築して返す（DB再取得を回避）
             return {
                 ...existing,
-                ...cleanedData,
+                ...Object.fromEntries(entries),
                 version: existing.version + 1,
             };
         } catch (error) {
-            // ConcurrencyError はそのまま再スロー
-            if (error instanceof ConcurrencyError) {
-                throw error;
-            }
+            if (error instanceof ConcurrencyError) throw error;
             logger.error(`❌ リマインダーの更新に失敗 (id=${id}):`, error);
             throw new DatabaseError("リマインダーの更新に失敗しました", error);
         }
     }
 
-    async delete(id: string): Promise<void> {
+    delete(id: string): void {
         try {
-            db.run("DELETE FROM reminders WHERE id = ?", [id]);
+            this.db.query("DELETE FROM reminders WHERE id = ?").run(id);
         } catch (error) {
             logger.error(`❌ リマインダーの削除に失敗 (id=${id}):`, error);
             throw new DatabaseError("リマインダーの削除に失敗しました", error);
         }
     }
 
-    /**
-     * フィルタ条件に一致するリマインダーを一括削除する
-     *
-     * @remarks bun:sqlite の run() は削除件数を返さないため、戻り値は void
-     */
-    async deleteMany(filter: FilterOptions): Promise<void> {
+    /** フィルタ条件に一致するリマインダーを一括削除する */
+    deleteMany(filter: FilterOptions): void {
         try {
-            let sql = "DELETE FROM reminders WHERE 1=1";
-            const params: (string | number)[] = [];
-
-            if (filter.channelId) {
-                sql += " AND channelId = ?";
-                params.push(filter.channelId);
-            }
-            if (filter.guildId) {
-                sql += " AND guildId = ?";
-                params.push(filter.guildId);
-            }
-
-            db.run(sql, params);
+            const { where, params } = buildWhere(filter);
+            this.db.query(`DELETE FROM reminders ${where}`).run(...params);
         } catch (error) {
             logger.error("❌ リマインダーの一括削除に失敗:", error);
             throw new DatabaseError(
@@ -194,4 +149,33 @@ export class ReminderRepository {
             );
         }
     }
+}
+
+/** フィルタ条件から WHERE 句と引数を作る */
+function buildWhere(filter: FilterOptions): {
+    where: string;
+    params: (string | number)[];
+} {
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
+    if (filter.channelId) {
+        conditions.push("channelId = ?");
+        params.push(filter.channelId);
+    }
+    if (filter.guildId) {
+        conditions.push("guildId = ?");
+        params.push(filter.guildId);
+    }
+    if (filter.minRemindAt) {
+        conditions.push("remindAt >= ?");
+        params.push(filter.minRemindAt);
+    }
+    if (filter.maxRemindAt) {
+        conditions.push("remindAt <= ?");
+        params.push(filter.maxRemindAt);
+    }
+    return {
+        where: conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "",
+        params,
+    };
 }

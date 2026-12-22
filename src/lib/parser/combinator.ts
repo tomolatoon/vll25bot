@@ -47,11 +47,9 @@ export type Option<T> = Some<T> | None;
 
 /** 任意の1文字をパース */
 export const anyChar: Parser<string> = (input) => {
-    if (input.length > 0) {
-        const [data, ...rest] = input;
-        return { result: "success", data, rest };
-    }
-    return { result: "fail" };
+    const [data, ...rest] = input;
+    if (data === undefined) return { result: "fail" };
+    return { result: "success", data, rest };
 };
 
 /** 入力の末尾をパース (0文字の時に成功) */
@@ -174,12 +172,13 @@ type OptFunc = <T>(p: Parser<T>) => Parser<Option<T>>;
 export const opt: OptFunc = (p) => (input) => {
     const r = rep(p, 0, 1)(input);
     if (r.result === "fail") return r;
+    const [first] = r.data;
     return {
         result: "success",
         data:
-            r.data.length === 0
+            r.data.length === 0 || first === undefined
                 ? { status: "none" }
-                : { status: "some", value: r.data[0] },
+                : { status: "some", value: first },
         rest: r.rest,
     };
 };

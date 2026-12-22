@@ -347,6 +347,10 @@ const jpWeekday = (now: Date): Parser<DateTimeComponents> => {
 
     return map(cat([weekdayNames, suffix]), ([name]) => {
         const targetDay = jpWeekdayMap[name];
+        // name は上の曜日名のいずれかなので、必ず対応する曜日がある
+        if (targetDay === undefined) {
+            throw new Error(`曜日の対応表に「${name}」がありません`);
+        }
         const currentDay = now.getDay();
         // 次の該当曜日までの日数 (同じ曜日なら7日後)
         const daysUntil = (targetDay - currentDay + 7) % 7 || 7;
@@ -479,6 +483,10 @@ const enWeekday = (now: Date): Parser<DateTimeComponents> => {
 
     return map(weekdayNames, (name) => {
         const targetDay = enWeekdayMap[name];
+        // name は上の曜日名のいずれかなので、必ず対応する曜日がある
+        if (targetDay === undefined) {
+            throw new Error(`曜日の対応表に「${name}」がありません`);
+        }
         const currentDay = now.getDay();
         const daysUntil = (targetDay - currentDay + 7) % 7 || 7;
         return offsetDays(now, daysUntil);
