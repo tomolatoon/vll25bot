@@ -141,6 +141,8 @@ Discord custom IDs follow the format: `prefix:arg1:arg2:...`
 
 1. **`:` is a separator, NOT part of the prefix** — store constants WITHOUT `:`.
 2. All `idPrefix` values MUST be defined constants, not string literals.
+3. Build every customId with `buildCustomId()`. It throws when the result exceeds 100 characters or a value contains `:`.
+4. A handler is selected only when `idPrefix` matches exactly. There is no prefix fallback.
 
 ```typescript
 // ❌ Bad
@@ -148,22 +150,24 @@ export const BUTTON_ID = "remind_edit:" as const;
 
 // ✅ Good
 export const BUTTON_ID_REMIND_EDIT = "remind_edit" as const;
-.setCustomId(`${BUTTON_ID_REMIND_EDIT}:${reminderId}`)
+.setCustomId(buildCustomId(BUTTON_ID_REMIND_EDIT, reminderId)) // from @core/custom-id
 ```
 
-Naming: `BUTTON_ID_[FEATURE]_[ACTION]`, `MODAL_ID_[FEATURE]_[ACTION]`, `[FEATURE]_[LIST]_PREFIX`
+Naming: `BUTTON_ID_[FEATURE]_[ACTION]`, `MODAL_ID_[FEATURE]_[ACTION]`, `LIST_ID_PREFIX` (the list view: one prefix, the action is an argument)
 
 ### customId Parsing Pattern
 
-Always use destructuring + undefined guard when extracting customId arguments:
+Handlers receive the already split arguments as `args`. NEVER split `interaction.customId` yourself. Always use destructuring + undefined guard:
 
 ```typescript
-// ❌ Bad — [1] may be undefined
+// ❌ Bad — splits again; [1] may be undefined
 const reminderId = interaction.customId.split(":")[1];
 
 // ✅ Good
-const [, reminderId] = interaction.customId.split(":");
-if (!reminderId) return;
+async execute(interaction, args) {
+    const [reminderId] = args;
+    if (!reminderId) return;
+}
 ```
 
 ### Handler Validation Pattern

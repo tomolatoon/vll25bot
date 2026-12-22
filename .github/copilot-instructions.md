@@ -16,7 +16,7 @@ Discord.js v14 + Bun + TypeScript の Discord Bot。主要機能はリマイン�
 
 - **単純コマンド**: `src/features/misc/commands/<name>.ts` に `Command` を `default export` し、`src/features/misc/index.ts` の `commands` に加える。
 - **大規模機能**: `src/features/<name>/` にディレクトリを作成し、`index.ts` に `Feature` を返す関数を作り、`src/features/index.ts` の一覧に加える。サブコマンドは `subcommands/` に置き、親のコマンド（例: `remind.ts`）が名前で振り分ける。
-- **ハンドラー**: `ButtonHandler`/`ModalHandler`/`SelectMenuHandler` を `handlers/` に配置する。サービスを使うハンドラーは依存を引数で受け取る関数（`createXxxHandler(deps)`）にし、機能の `handlers` に加える。`customId` は `"{idPrefix}:{args}"` 形式。ID 定数は `constants.ts` に定義し `:` を含めない。
+- **ハンドラー**: `ButtonHandler`/`ModalHandler`/`SelectMenuHandler` を `handlers/` に配置する。サービスを使うハンドラーは依存を引数で受け取る関数（`createXxxHandler(deps)`）にし、機能の `handlers` に加える。`customId` は `buildCustomId()` で組み立て、ハンドラーは分解済みの引数を `args` で受け取る。ID 定数は `constants.ts` に定義し `:` を含めない。
 
 ## コーディング規約
 

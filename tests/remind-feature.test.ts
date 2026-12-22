@@ -1,7 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
+import { Registry } from "@core/registry";
 import { openDatabase } from "@db/client";
 import { ReminderRepository } from "@db/repositories/reminder-repository";
-import type { Client } from "discord.js";
+import { type ButtonInteraction, type Client, MessageFlags } from "discord.js";
+import { copyIdHandler } from "../src/features/remind/handlers/action-copy-id";
 import { createRemindFeature } from "../src/features/remind/index";
 import { reminderOf } from "./helpers/reminder";
 
@@ -37,5 +39,45 @@ describe("remind 機能の組み立て", () => {
         await stopping;
         expect(send).toHaveBeenCalledTimes(1);
         expect(repository.findAll()).toEqual([]);
+    });
+
+    test("送信済みのメッセージにある customId を、すべて処理できる", () => {
+        const registry = new Registry();
+        registry.registerFeature(
+            createRemindFeature({ db: openDatabase(":memory:") }),
+        );
+        for (const customId of [
+            "remind_edit:r1",
+            "remind_copy_id:r1",
+            "remind_reload:r1",
+            "remind_cancel:r1",
+            "rl:next:0:a:-:-:-",
+        ]) {
+            expect([
+                customId,
+                registry.resolveButtonHandler(customId),
+            ]).not.toContain(null);
+        }
+        const select = "rl:select:0:a:-:-:-";
+        expect(registry.resolveSelectMenuHandler(select)).not.toBeNull();
+        for (const customId of [
+            "remind_edit_modal:r1:0",
+            "rl:jump:0:a:-:-:-",
+        ]) {
+            expect([
+                customId,
+                registry.resolveModalHandler(customId),
+            ]).not.toContain(null);
+        }
+    });
+
+    test("ID ボタンは、リマインダーの ID を本人だけに返答する", async () => {
+        const reply = mock(async (_payload: unknown) => {});
+        await copyIdHandler.execute({ reply } as unknown as ButtonInteraction, [
+            "r1",
+        ]);
+        expect(reply.mock.calls).toEqual([
+            [{ content: "`r1`", flags: MessageFlags.Ephemeral }],
+        ]);
     });
 });

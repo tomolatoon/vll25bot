@@ -1,5 +1,5 @@
 import type { ButtonHandler } from "@core/types";
-import { type ButtonInteraction, MessageFlags } from "discord.js";
+import { MessageFlags } from "discord.js";
 import { describeFailure } from "../components/failures";
 import { buildEditReminderModal } from "../components/modals";
 import { BUTTON_ID_REMIND_EDIT } from "../constants";
@@ -11,8 +11,8 @@ export function createEditHandler(deps: RemindDeps): ButtonHandler {
     return {
         idPrefix: BUTTON_ID_REMIND_EDIT,
         type: "BUTTON",
-        async execute(interaction: ButtonInteraction) {
-            const [, reminderId] = interaction.customId.split(":");
+        async execute(interaction, args) {
+            const [reminderId] = args;
             if (!reminderId || !interaction.inCachedGuild()) return;
 
             const found = reminderService.getEditable(

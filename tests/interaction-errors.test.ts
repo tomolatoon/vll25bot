@@ -53,6 +53,7 @@ async function run(feature: Partial<Feature>, overrides: object) {
         isChatInputCommand: () => false,
         isButton: () => false,
         isModalSubmit: () => false,
+        isAnySelectMenu: () => false,
         isRepliable: () => true,
         deferUpdate: mock(async () => {
             interaction.deferred = true;
@@ -285,4 +286,20 @@ describe("DB のエラー", () => {
         expect(interaction.notices).toEqual([PRIVATE_ERROR]);
         expect(interaction.isThinking()).toBe(false);
     });
+});
+
+test("該当するハンドラーがなければ、開き直すように本人だけに返答する", async () => {
+    const stale = {
+        content: expect.stringContaining("開き直してください"),
+        flags: MessageFlags.Ephemeral,
+    };
+    for (const kind of ["isButton", "isAnySelectMenu", "isModalSubmit"]) {
+        const interaction = await run(
+            {},
+            { customId: "remind_list_next:0:asc", [kind]: () => true },
+        );
+        expect(interaction.reply.mock.calls).toEqual([[stale]]);
+    }
+    const command = await run({}, commandOf("removed"));
+    expect(command.reply).toHaveBeenCalledTimes(1);
 });

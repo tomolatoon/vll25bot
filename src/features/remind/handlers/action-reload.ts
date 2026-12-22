@@ -1,6 +1,6 @@
 import type { ButtonHandler } from "@core/types";
 import { logger } from "@lib/logger";
-import { type ButtonInteraction, EmbedBuilder, MessageFlags } from "discord.js";
+import { EmbedBuilder, MessageFlags } from "discord.js";
 import { buildReminderButtons } from "../components/actions";
 import {
     buildCurrentReminderEmbed,
@@ -17,8 +17,8 @@ export function createReloadHandler(deps: RemindDeps): ButtonHandler {
     return {
         idPrefix: BUTTON_ID_REMIND_RELOAD,
         type: "BUTTON",
-        async execute(interaction: ButtonInteraction) {
-            const [, reminderId] = interaction.customId.split(":");
+        async execute(interaction, args) {
+            const [reminderId] = args;
             if (!reminderId || !interaction.inCachedGuild()) return;
 
             await interaction.deferUpdate();

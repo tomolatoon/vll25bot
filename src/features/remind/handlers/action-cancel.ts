@@ -1,5 +1,5 @@
 import type { ButtonHandler } from "@core/types";
-import { type ButtonInteraction, MessageFlags } from "discord.js";
+import { MessageFlags } from "discord.js";
 import { buildCancelledButtons } from "../components/actions";
 import { buildCancelEmbed } from "../components/embeds";
 import { describeFailure } from "../components/failures";
@@ -12,8 +12,8 @@ export function createCancelHandler(deps: RemindDeps): ButtonHandler {
     return {
         idPrefix: BUTTON_ID_REMIND_CANCEL,
         type: "BUTTON",
-        async execute(interaction: ButtonInteraction) {
-            const [, reminderId] = interaction.customId.split(":");
+        async execute(interaction, args) {
+            const [reminderId] = args;
             if (!reminderId || !interaction.inCachedGuild()) return;
 
             // 登録メッセージの更新を待つ間に応答の期限が過ぎないよう、先に保留する

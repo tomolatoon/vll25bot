@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Reminder } from "@db/types";
 import { type Guild, PermissionFlagsBits } from "discord.js";
-import {
-    checkReminderAccess,
-    filterVisibleReminders,
-} from "../src/features/remind/utils/visibility";
+import { checkReminderAccess } from "../src/features/remind/utils/visibility";
 import { fakeChannel, fakeGuild, fakeMember } from "./helpers/fake-discord";
 import { reminderOf } from "./helpers/reminder";
 
@@ -85,31 +82,5 @@ describe("リマインダーを閲覧できるかの判定", () => {
                 fakeMember(OWNER, guild),
             ),
         ).toBe("wrong_guild");
-    });
-});
-
-describe("一覧の絞り込み", () => {
-    test("一覧から閲覧できないものを除き、順序を保つ", async () => {
-        const guild = setupGuild();
-        const reminders = [
-            ownedReminder("1", "open"),
-            ownedReminder("2", "secret"),
-            ownedReminder("3", "deleted"),
-            ownedReminder("4", "open"),
-        ];
-        const visible = await filterVisibleReminders(
-            reminders,
-            fakeMember(OTHER, guild),
-        );
-        expect(visible.map((r) => r.id)).toEqual(["1", "4"]);
-    });
-
-    test("同じチャンネルの確認は1回だけ行う", async () => {
-        const guild = setupGuild();
-        await filterVisibleReminders(
-            [ownedReminder("1", "open"), ownedReminder("2", "open")],
-            fakeMember(OTHER, guild),
-        );
-        expect(guild.channels.fetch).toHaveBeenCalledTimes(1);
     });
 });

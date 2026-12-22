@@ -1,3 +1,4 @@
+import type { SortOrder } from "@db/types";
 import {
     ChannelType,
     type ChatInputCommandInteraction,
@@ -7,7 +8,7 @@ import {
 } from "discord.js";
 import { buildReminderListView } from "../services/renderer";
 import type { RemindDeps, Subcommand } from "../types";
-import type { ListState, SortOrder } from "../utils/list";
+import type { ListState } from "../utils/list";
 
 const data = new SlashCommandSubcommandBuilder()
     .setName("list")
@@ -56,7 +57,6 @@ export function createListSubcommand(deps: RemindDeps): Subcommand {
                 order,
                 channelId: targetChannel?.id,
                 userId: targetUser?.id ?? interaction.user.id,
-                guildId: interaction.guildId,
             };
 
             await interaction.deferReply({ flags: MessageFlags.Ephemeral });

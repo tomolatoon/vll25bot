@@ -41,33 +41,11 @@ export const MODAL_ID_REMIND_EDIT = "remind_edit_modal" as const;
 export const DISABLED_ID_EDIT = "disabled_edit" as const;
 export const DISABLED_ID_CANCEL = "disabled_cancel" as const;
 
-// ─── リスト操作用プレフィックス ───
-/** remind_list_* ハンドラーの catch-all プレフィックス（startsWith フォールバック用） */
-export const LIST_NAV_CATCH_ALL_PREFIX = "remind_list_" as const;
-export const LIST_SELECT_PREFIX = "remind_list_select" as const;
-export const LIST_NAV_PREV_PREFIX = "remind_list_prev" as const;
-export const LIST_NAV_NEXT_PREFIX = "remind_list_next" as const;
-export const LIST_NAV_PAGE_PREFIX = "remind_list_page" as const;
-export const LIST_ORDER_PREFIX = "remind_list_order" as const;
-export const LIST_SHOW_PREFIX = "remind_list_show" as const;
-export const LIST_EDIT_PREFIX = "remind_list_edit" as const;
-export const LIST_CANCEL_PREFIX = "remind_list_cancel" as const;
-export const LIST_RELOAD_PREFIX = "remind_list_reload" as const;
-export const LIST_PAGE_JUMP_PREFIX = "remind_list_jump" as const;
-
-// 有効なリスト操作用プレフィックスの集合
-export const LIST_PREFIXES = new Set([
-    LIST_SELECT_PREFIX,
-    LIST_NAV_PREV_PREFIX,
-    LIST_NAV_NEXT_PREFIX,
-    LIST_NAV_PAGE_PREFIX,
-    LIST_ORDER_PREFIX,
-    LIST_SHOW_PREFIX,
-    LIST_EDIT_PREFIX,
-    LIST_CANCEL_PREFIX,
-    LIST_RELOAD_PREFIX,
-    LIST_PAGE_JUMP_PREFIX,
-]) as ReadonlySet<string>;
+// ─── 一覧 ───
+/** 一覧のボタン、セレクトメニュー、モーダルの接頭辞。操作の種類は引数で分ける */
+export const LIST_ID_PREFIX = "rl" as const;
+/** 1ページに表示する件数 */
+export const REMINDERS_PER_PAGE = 5;
 
 /** 数字絵文字（1〜10） */
 export const NUMBER_EMOJIS = [

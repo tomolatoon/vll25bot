@@ -32,7 +32,9 @@ vll25bot/
 ### `src/core/`
 フレームワーク非依存のコアロジックや、Botの基盤となる機能です。
 - `client.ts`: Discord Client の初期化と、機能の登録・開始・停止
-- `registry.ts`: コマンドとハンドラーの登録。名前や接頭辞が重複していれば例外を投げる
+- `registry.ts`: コマンドとハンドラーの登録。名前や接頭辞が重複していれば例外を投げる。接頭辞が完全に一致するハンドラーを選ぶ
+- `custom-id.ts`: customId の組み立てと分解
+- `replies.ts`: 複数の場所で使う、本人だけに見せる返答
 - `shutdown.ts`: 終了処理の手順を1回だけ順に実行する
 - `types.ts`: アプリケーション全体で使う型定義 (`Command` インターフェースなど)
 
@@ -63,7 +65,7 @@ src/features/
     │   ├── reminder-service.ts  # 登録、編集、解除、参照
     │   ├── scheduler.ts         # 期限の監視と再送 (discord.js に依存しない)
     │   ├── notifier.ts          # Discord への送信と登録メッセージの更新
-    │   ├── renderer.ts          # 一覧の描画
+    │   ├── renderer.ts          # 一覧の取得と描画
     │   └── migration.ts         # reminders.json の取り込み
     ├── utils/            # 機能固有のユーティリティ
     ├── constants.ts      # 定数定義 (ID, カラー, タイマー, 表示制限)

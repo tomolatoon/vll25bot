@@ -1,22 +1,32 @@
+/**
+ * modal-page.ts - 一覧のページ番号を指定したとき
+ */
+import { STALE_SCREEN_REPLY } from "@core/replies";
 import type { ModalHandler } from "@core/types";
-import { MessageFlags, type ModalSubmitInteraction } from "discord.js";
-import { LIST_PAGE_JUMP_PREFIX } from "../constants";
+import { MessageFlags } from "discord.js";
+import { LIST_ID_PREFIX } from "../constants";
 import { buildReminderListView } from "../services/renderer";
 import type { RemindDeps } from "../types";
-import { decodeState } from "../utils/list";
+import { decodeList } from "../utils/list";
 
 export function createPageJumpModalHandler(deps: RemindDeps): ModalHandler {
     const { reminderService } = deps;
     return {
-        idPrefix: LIST_PAGE_JUMP_PREFIX,
+        idPrefix: LIST_ID_PREFIX,
         type: "MODAL",
-        async execute(interaction: ModalSubmitInteraction) {
+        async execute(interaction, args) {
             if (!interaction.inCachedGuild()) return;
+            const decoded = decodeList(args);
+            if (!decoded || !interaction.isFromMessage()) {
+                await interaction.reply(STALE_SCREEN_REPLY);
+                return;
+            }
 
-            const input = interaction.fields.getTextInputValue("page");
-            const pageNum = Number.parseInt(input, 10);
-
-            if (Number.isNaN(pageNum) || pageNum < 1) {
+            const pageNumber = Number.parseInt(
+                interaction.fields.getTextInputValue("page"),
+                10,
+            );
+            if (Number.isNaN(pageNumber) || pageNumber < 1) {
                 await interaction.reply({
                     content: "❌ 有効なページ番号を入力してください。",
                     flags: MessageFlags.Ephemeral,
@@ -24,30 +34,13 @@ export function createPageJumpModalHandler(deps: RemindDeps): ModalHandler {
                 return;
             }
 
-            // モーダルのcustomIdから現在の状態をデコード
-            // フォーマット: remind_list_jump:<encoded_state>
-            const { state } = decodeState(
-                interaction.customId,
-                interaction.guildId,
-                interaction.user.id,
-            );
-
-            // ページ番号を更新 (0始まり)
-            state.page = pageNum - 1;
-
-            // 新しい状態でリストを再描画
+            await interaction.deferUpdate();
             const { embed, components } = await buildReminderListView(
                 reminderService,
                 interaction.member,
-                state,
+                { ...decoded.state, page: pageNumber - 1 },
             );
-
-            if (interaction.isFromMessage()) {
-                await interaction.update({
-                    embeds: [embed],
-                    components: components,
-                });
-            }
+            await interaction.editReply({ embeds: [embed], components });
         },
     };
 }

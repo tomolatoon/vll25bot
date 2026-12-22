@@ -1,3 +1,4 @@
+import { buildCustomId } from "@core/custom-id";
 import type { Reminder } from "@db/types";
 import {
     ActionRowBuilder,
@@ -12,19 +13,10 @@ import {
     BUTTON_ID_REMIND_RELOAD,
     DISABLED_ID_CANCEL,
     DISABLED_ID_EDIT,
-    LIST_CANCEL_PREFIX,
-    LIST_EDIT_PREFIX,
-    LIST_NAV_NEXT_PREFIX,
-    LIST_NAV_PAGE_PREFIX,
-    LIST_NAV_PREV_PREFIX,
-    LIST_ORDER_PREFIX,
-    LIST_RELOAD_PREFIX,
-    LIST_SELECT_PREFIX,
-    LIST_SHOW_PREFIX,
     NUMBER_EMOJIS,
     SELECT_MESSAGE_PREVIEW_LENGTH,
 } from "../constants";
-import { type ListState, encodeState } from "../utils/list";
+import { type ListState, encodeList } from "../utils/list";
 
 /**
  * リマインダーのボタン一式を生成
@@ -33,25 +25,25 @@ export function buildReminderButtons(
     reminderId: string,
 ): ActionRowBuilder<ButtonBuilder> {
     const editButton = new ButtonBuilder()
-        .setCustomId(`${BUTTON_ID_REMIND_EDIT}:${reminderId}`)
+        .setCustomId(buildCustomId(BUTTON_ID_REMIND_EDIT, reminderId))
         .setLabel("編集")
         .setStyle(ButtonStyle.Secondary)
         .setEmoji("✏️");
 
     const copyIdButton = new ButtonBuilder()
-        .setCustomId(`${BUTTON_ID_REMIND_COPY_ID}:${reminderId}`)
+        .setCustomId(buildCustomId(BUTTON_ID_REMIND_COPY_ID, reminderId))
         .setLabel("ID")
         .setStyle(ButtonStyle.Secondary)
         .setEmoji("📋");
 
     const reloadButton = new ButtonBuilder()
-        .setCustomId(`${BUTTON_ID_REMIND_RELOAD}:${reminderId}`)
+        .setCustomId(buildCustomId(BUTTON_ID_REMIND_RELOAD, reminderId))
         .setLabel("更新")
         .setStyle(ButtonStyle.Secondary)
         .setEmoji("🔄");
 
     const cancelButton = new ButtonBuilder()
-        .setCustomId(`${BUTTON_ID_REMIND_CANCEL}:${reminderId}`)
+        .setCustomId(buildCustomId(BUTTON_ID_REMIND_CANCEL, reminderId))
         .setLabel("登録解除")
         .setStyle(ButtonStyle.Danger)
         .setEmoji("🗑️");
@@ -71,14 +63,14 @@ export function buildCancelledButtons(
     reminderId: string,
 ): ActionRowBuilder<ButtonBuilder> {
     const editButton = new ButtonBuilder()
-        .setCustomId(`${DISABLED_ID_EDIT}:${reminderId}`)
+        .setCustomId(buildCustomId(DISABLED_ID_EDIT, reminderId))
         .setLabel("編集")
         .setStyle(ButtonStyle.Secondary)
         .setEmoji("✏️")
         .setDisabled(true);
 
     const cancelButton = new ButtonBuilder()
-        .setCustomId(`${DISABLED_ID_CANCEL}:${reminderId}`)
+        .setCustomId(buildCustomId(DISABLED_ID_CANCEL, reminderId))
         .setLabel("登録解除")
         .setStyle(ButtonStyle.Danger)
         .setEmoji("🗑️")
@@ -119,7 +111,7 @@ export function buildSelectMenu(
     });
 
     const selectMenu = new StringSelectMenuBuilder()
-        .setCustomId(encodeState(LIST_SELECT_PREFIX, state))
+        .setCustomId(encodeList("select", state))
         .setPlaceholder("リマインダーを選択...")
         .addOptions(options);
 
@@ -138,21 +130,21 @@ export function buildActionButtons(
     const disabled = !selectedId;
 
     const showButton = new ButtonBuilder()
-        .setCustomId(encodeState(LIST_SHOW_PREFIX, state, selectedId))
+        .setCustomId(encodeList("show", state, selectedId))
         .setLabel("詳細")
         .setStyle(ButtonStyle.Primary)
         .setEmoji("🔍")
         .setDisabled(disabled);
 
     const editButton = new ButtonBuilder()
-        .setCustomId(encodeState(LIST_EDIT_PREFIX, state, selectedId))
+        .setCustomId(encodeList("edit", state, selectedId))
         .setLabel("編集")
         .setStyle(ButtonStyle.Secondary)
         .setEmoji("✏️")
         .setDisabled(disabled);
 
     const cancelButton = new ButtonBuilder()
-        .setCustomId(encodeState(LIST_CANCEL_PREFIX, state, selectedId))
+        .setCustomId(encodeList("cancel", state, selectedId))
         .setLabel("解除")
         .setStyle(ButtonStyle.Danger)
         .setEmoji("🗑️")
@@ -173,19 +165,19 @@ export function buildPaginationButtons(
     totalPages: number,
 ): ActionRowBuilder<ButtonBuilder> {
     const prevButton = new ButtonBuilder()
-        .setCustomId(encodeState(LIST_NAV_PREV_PREFIX, state))
+        .setCustomId(encodeList("prev", state))
         .setLabel("前へ")
         .setStyle(ButtonStyle.Secondary)
         .setEmoji("◀")
         .setDisabled(state.page === 0);
 
     const pageButton = new ButtonBuilder()
-        .setCustomId(encodeState(LIST_NAV_PAGE_PREFIX, state))
+        .setCustomId(encodeList("page", state))
         .setLabel(`${state.page + 1}/${totalPages}`)
         .setStyle(ButtonStyle.Secondary);
 
     const nextButton = new ButtonBuilder()
-        .setCustomId(encodeState(LIST_NAV_NEXT_PREFIX, state))
+        .setCustomId(encodeList("next", state))
         .setLabel("次へ")
         .setStyle(ButtonStyle.Secondary)
         .setEmoji("▶")
@@ -202,13 +194,13 @@ export function buildOtherNavButtons(
     state: ListState,
 ): ActionRowBuilder<ButtonBuilder> {
     const reloadButton = new ButtonBuilder()
-        .setCustomId(encodeState(LIST_RELOAD_PREFIX, state))
+        .setCustomId(encodeList("reload", state))
         .setLabel("更新")
         .setStyle(ButtonStyle.Secondary)
         .setEmoji("🔄");
 
     const orderButton = new ButtonBuilder()
-        .setCustomId(encodeState(LIST_ORDER_PREFIX, state))
+        .setCustomId(encodeList("order", state))
         .setLabel(state.order === "asc" ? "昇順" : "降順")
         .setStyle(ButtonStyle.Secondary)
         .setEmoji(state.order === "asc" ? "⬆️" : "⬇️");

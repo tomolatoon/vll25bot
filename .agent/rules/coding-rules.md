@@ -86,7 +86,7 @@ Discord custom IDs follow the format: `prefix:arg1:arg2:...`
 
 1. **`:` is a separator, NOT part of the prefix.**
    - Constants store the prefix WITHOUT `:`.
-   - `:` is added at the concatenation point.
+   - Build every customId with `buildCustomId()`. It throws when the result exceeds 100 characters or a value contains `:`.
 
 ```typescript
 // ❌ Bad — `:` baked into constant / idPrefix
@@ -96,7 +96,7 @@ idPrefix: "remind_edit:",
 // ✅ Good — `:` separated at concatenation
 export const BUTTON_ID_REMIND_EDIT = "remind_edit" as const;
 idPrefix: BUTTON_ID_REMIND_EDIT,
-.setCustomId(`${BUTTON_ID_REMIND_EDIT}:${reminderId}`)
+.setCustomId(buildCustomId(BUTTON_ID_REMIND_EDIT, reminderId)) // from @core/custom-id
 ```
 
 2. **All `idPrefix` values MUST be defined constants**, not string literals.
@@ -107,25 +107,26 @@ idPrefix: BUTTON_ID_REMIND_EDIT,
 | --- | --- | --- |
 | Buttons | `BUTTON_ID_[FEATURE]_[ACTION]` | `BUTTON_ID_REMIND_EDIT` |
 | Modals | `MODAL_ID_[FEATURE]_[ACTION]` | `MODAL_ID_REMIND_EDIT` |
-| Select menus | `[FEATURE]_[LIST]_PREFIX` | `LIST_SELECT_PREFIX` |
+| List view (all types) | One prefix; the action is an argument | `LIST_ID_PREFIX` |
 | Disabled buttons | `DISABLED_ID_[ACTION]` | `DISABLED_ID_EDIT` |
-| Catch-all | `[FEATURE]_CATCH_ALL_PREFIX` | `LIST_NAV_CATCH_ALL_PREFIX` |
 
-4. **Registry resolution**: `idPrefix` is matched by `split(":")[0]` exact match first, then `startsWith` fallback. Keep `idPrefix` values `:` -free so they resolve in the first pass.
+4. **Registry resolution**: a handler is selected only when `idPrefix` matches exactly. There is no prefix fallback. When no handler matches, `src/core/client.ts` asks the user to reopen the screen.
 
 ---
 
 ## customId Parsing Pattern
 
-When extracting arguments from a `customId` string (format: `prefix:arg1:arg2:...`), always use destructuring assignment with an undefined guard:
+Handlers receive the already split arguments as `args`. NEVER split `interaction.customId` yourself. Always use destructuring + undefined guard:
 
 ```typescript
-// ❌ Bad — [1] may be undefined, no guard
+// ❌ Bad — splits again; [1] may be undefined
 const reminderId = interaction.customId.split(":")[1];
 
-// ✅ Good — destructuring + early return
-const [, reminderId] = interaction.customId.split(":");
-if (!reminderId) return;
+// ✅ Good
+async execute(interaction, args) {
+    const [reminderId] = args;
+    if (!reminderId) return;
+}
 ```
 
 This applies to all `ButtonHandler`, `ModalHandler`, and `SelectMenuHandler` implementations.

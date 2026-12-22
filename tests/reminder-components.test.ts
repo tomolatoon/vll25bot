@@ -91,7 +91,7 @@ describe("送信に失敗したリマインダーの表示", () => {
         status: "failed",
         lastError: "送信先のチャンネルが見つかりません。",
     });
-    const state = { page: 0, order: "asc", guildId: "guild" } as ListState;
+    const state = { page: 0, order: "asc" } satisfies ListState;
 
     test("詳細と一覧に失敗の理由を表示する", () => {
         for (const embed of [

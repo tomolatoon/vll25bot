@@ -45,13 +45,15 @@ vll25bot の開発におけるアーキテクチャ上のルールです。
     - 定数は `src/features/[feature]/constants.ts` に集約してください。
     - 許容例: `/ 1000`（Unix timestamp変換）、`parseInt(..., 10)`、`0`, `1`, `-1`
 - **ハンドラーID規約**:
-    - カスタムIDの定数は `:` を含めず、連結時に `:` を付与してください。
+    - カスタムIDの定数には `:` を含めず、`buildCustomId()`（`src/core/custom-id.ts`）で組み立ててください。100文字を超えるか、値に `:` が含まれていれば例外を投げます。
+    - ハンドラーは `idPrefix` が完全に一致するものだけが選ばれます。該当するものがなければ、`src/core/client.ts` が画面を開き直すように返答します。
     - `idPrefix` は文字列リテラルではなく、必ず定数を使用してください。
     - 命名: `BUTTON_ID_[FEATURE]_[ACTION]`, `MODAL_ID_[FEATURE]_[ACTION]` 等
 - **customId 解析パターン**:
-    - `customId` から引数を取り出す際は必ず分割代入 + `undefined` チェックを使ってください。
-    - ❌ `const id = interaction.customId.split(":")[1];`（`undefined` チェックなし）
-    - ✅ `const [, id] = interaction.customId.split(":");` + `if (!id) return;`
+    - ハンドラーは分解済みの引数を `args` で受け取ります。`interaction.customId` を自分で分割しないでください。
+    - 引数は分割代入で取り出し、`undefined` かどうかを必ず確認してください。
+    - ❌ `const id = interaction.customId.split(":")[1];`
+    - ✅ `const [id] = args;` + `if (!id) return;`
 - **ハンドラーのバリデーションパターン**:
     - ユーザー所有リソースを操作するハンドラーでは、手動で所有権チェックを実装せず、`ReminderService.getEditable()` を使ってください。
     - `getEditable()` は存在、サーバー、所有者、送信中かどうかをまとめて確認し、確認済みのリマインダーを返します。

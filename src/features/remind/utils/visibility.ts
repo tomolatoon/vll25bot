@@ -34,29 +34,19 @@ export async function checkReminderAccess(
 }
 
 /**
- * 閲覧者が見てよいリマインダーだけを返す
- * @postcondition checkReminderAccess が visible のものだけを、元の順序のまま返す。
- *   同じチャンネルの確認は1回で済ませる
+ * 閲覧者が見られるチャンネルだけを返す
+ * @precondition viewer は情報が最新のメンバーである
+ * @postcondition 削除されたチャンネルは含めない
  * @throws checkReminderAccess と同じ
  */
-export async function filterVisibleReminders(
-    reminders: Reminder[],
+export async function filterViewableChannels(
+    channelIds: readonly string[],
     viewer: GuildMember,
-): Promise<Reminder[]> {
-    const viewableByChannel = new Map<string, Promise<boolean>>();
-    const isVisible = async (reminder: Reminder): Promise<boolean> => {
-        if (reminder.guildId !== viewer.guild.id) return false;
-        if (reminder.createdBy === viewer.id) return true;
-        let viewable = viewableByChannel.get(reminder.channelId);
-        if (!viewable) {
-            viewable = canViewDestination(reminder.channelId, viewer);
-            viewableByChannel.set(reminder.channelId, viewable);
-        }
-        return viewable;
-    };
-
-    const flags = await Promise.all(reminders.map(isVisible));
-    return reminders.filter((_, index) => flags[index]);
+): Promise<string[]> {
+    const flags = await Promise.all(
+        channelIds.map((id) => canViewDestination(id, viewer)),
+    );
+    return channelIds.filter((_, index) => flags[index]);
 }
 
 async function canViewDestination(

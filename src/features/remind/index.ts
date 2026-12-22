@@ -11,12 +11,8 @@ import { createCancelHandler } from "./handlers/action-cancel";
 import { copyIdHandler } from "./handlers/action-copy-id";
 import { createEditHandler } from "./handlers/action-edit";
 import { createReloadHandler } from "./handlers/action-reload";
-import { createListCancelHandler } from "./handlers/list-cancel";
-import { createListEditHandler } from "./handlers/list-edit";
-import { createListNavHandler } from "./handlers/list-nav";
-import { createListPageHandler } from "./handlers/list-page";
+import { createListButtonHandler } from "./handlers/list-button";
 import { createListSelectHandler } from "./handlers/list-select";
-import { createListShowHandler } from "./handlers/list-show";
 import { createEditModalHandler } from "./handlers/modal-edit";
 import { createPageJumpModalHandler } from "./handlers/modal-page";
 import { importLegacyJson } from "./services/migration";
@@ -51,12 +47,8 @@ export function createRemindFeature(deps: FeatureDeps): Feature {
             copyIdHandler,
             createEditHandler(remindDeps),
             createReloadHandler(remindDeps),
-            createListCancelHandler(remindDeps),
-            createListEditHandler(remindDeps),
-            createListNavHandler(remindDeps),
-            createListPageHandler(remindDeps),
+            createListButtonHandler(remindDeps),
             createListSelectHandler(remindDeps),
-            createListShowHandler(remindDeps),
             createEditModalHandler(remindDeps),
             createPageJumpModalHandler(remindDeps),
         ],

@@ -1,3 +1,4 @@
+import { buildCustomId } from "@core/custom-id";
 import type { Reminder } from "@db/types";
 import {
     ActionRowBuilder,
@@ -9,6 +10,7 @@ import {
     MODAL_ID_REMIND_EDIT,
     REMINDER_MESSAGE_MAX_LENGTH,
 } from "../constants";
+import { type ListState, encodeList } from "../utils/list";
 import { truncateText } from "../utils/text";
 
 /**
@@ -19,7 +21,7 @@ import { truncateText } from "../utils/text";
 export function buildEditReminderModal(reminder: Reminder): ModalBuilder {
     const modal = new ModalBuilder()
         .setCustomId(
-            `${MODAL_ID_REMIND_EDIT}:${reminder.id}:${reminder.version}`,
+            buildCustomId(MODAL_ID_REMIND_EDIT, reminder.id, reminder.version),
         )
         .setTitle("リマインダー編集");
 
@@ -56,4 +58,26 @@ export function buildEditReminderModal(reminder: Reminder): ModalBuilder {
 
     modal.addComponents(row1, row2);
     return modal;
+}
+
+/**
+ * 一覧のページ番号を入力するモーダルを生成する
+ * @param position 一覧に表示している現在のページと総数（1/3 など）
+ */
+export function buildPageJumpModal(
+    state: ListState,
+    position: string,
+): ModalBuilder {
+    const pageInput = new TextInputBuilder()
+        .setCustomId("page")
+        .setLabel(`ページ番号を入力 (現在 ${position})`)
+        .setStyle(TextInputStyle.Short)
+        .setRequired(true)
+        .setValue(String(state.page + 1));
+    return new ModalBuilder()
+        .setCustomId(encodeList("jump", state))
+        .setTitle("ページ指定")
+        .addComponents(
+            new ActionRowBuilder<TextInputBuilder>().addComponents(pageInput),
+        );
 }
