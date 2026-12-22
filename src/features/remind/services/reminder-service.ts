@@ -1,7 +1,5 @@
-import { env } from "@config/env";
-import { openDatabase } from "@db/client";
 import { ConcurrencyError } from "@db/errors";
-import { ReminderRepository } from "@db/repositories/reminder-repository";
+import type { ReminderRepository } from "@db/repositories/reminder-repository";
 import type { Reminder, ReminderData } from "@db/types";
 import { logger } from "@lib/logger";
 import type {
@@ -34,19 +32,38 @@ export class ReminderService {
     /** @precondition repository はマイグレーション済みの DB を使う */
     constructor(public readonly repository: ReminderRepository) {}
 
-    public setClient(client: Client) {
-        this.client = client;
-        this.startScheduler();
-    }
+    private initialCheck: ReturnType<typeof setTimeout> | null = null;
 
-    private startScheduler() {
-        if (this.checkInterval) clearInterval(this.checkInterval);
+    /**
+     * 送信の監視を始める
+     * @postcondition 定期的に期限を確かめ、近いものの送信を予約する
+     */
+    public start(client: Client) {
+        this.client = client;
+        this.stop();
 
         this.checkInterval = setInterval(() => {
             this.checkReminders();
         }, CHECK_INTERVAL_MS);
+        this.initialCheck = setTimeout(
+            () => this.checkReminders(),
+            INITIAL_CHECK_DELAY_MS,
+        );
+    }
 
-        setTimeout(() => this.checkReminders(), INITIAL_CHECK_DELAY_MS);
+    /**
+     * 送信の監視と予約をすべて止める
+     * @postcondition タイマーが1つも残らない。DB の内容は変えない
+     */
+    public stop() {
+        if (this.checkInterval) clearInterval(this.checkInterval);
+        if (this.initialCheck) clearTimeout(this.initialCheck);
+        this.checkInterval = null;
+        this.initialCheck = null;
+        for (const timer of this.scheduledTasks.values()) {
+            clearTimeout(timer);
+        }
+        this.scheduledTasks.clear();
     }
 
     public async create(
@@ -367,8 +384,3 @@ export class ReminderService {
         return this.repository.findAll({ guildId });
     }
 }
-
-// 機能の明示的な登録（第2段階 Task 4）までの間だけ、ここで DB を開く
-export const reminderService = new ReminderService(
-    new ReminderRepository(openDatabase(env.DATABASE_PATH)),
-);

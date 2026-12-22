@@ -1,21 +1,27 @@
 import { expect, mock, test } from "bun:test";
 import { CustomClient } from "@core/client";
-import { MessageFlags } from "discord.js";
+import { type ButtonInteraction, MessageFlags } from "discord.js";
 
 const PREFIX = "test_fail";
 
 /** ボタンのハンドラーが応答を保留したあとに例外を投げたときの、利用者への応答を返す */
 async function runFailingButton() {
-    const client = new CustomClient();
-    client.registry.registerButtonHandler({
-        idPrefix: PREFIX,
-        type: "BUTTON",
-        async execute(interaction) {
-            await interaction.deferUpdate();
-            throw new Error("通信エラー");
+    const client = new CustomClient([
+        {
+            name: "test",
+            commands: [],
+            handlers: [
+                {
+                    idPrefix: PREFIX,
+                    type: "BUTTON",
+                    async execute(interaction: ButtonInteraction) {
+                        await interaction.deferUpdate();
+                        throw new Error("通信エラー");
+                    },
+                },
+            ],
         },
-    });
-    (client as unknown as { registerEvents: () => void }).registerEvents();
+    ]);
 
     const interaction = {
         customId: `${PREFIX}:x`,

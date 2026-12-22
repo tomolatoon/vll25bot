@@ -1,7 +1,7 @@
 import type { Reminder } from "@db/types";
 import { parseFutureDateTime } from "@lib/parser/date-parser";
 import { CHANGE_MESSAGE_PREVIEW_LENGTH } from "../constants";
-import { reminderService } from "../services/reminder-service"; // シングルトンインスタンス
+import type { ReminderService } from "../services/reminder-service";
 import { truncateText } from "./text";
 
 export type ValidationResult =
@@ -16,6 +16,7 @@ export type DateTimeValidationResult =
  * 更新用のリマインダー検証（所有権確認など）
  */
 export async function validateReminderForUpdate(
+    reminderService: ReminderService,
     id: string,
     userId: string,
     guildId?: string,

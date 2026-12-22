@@ -2,6 +2,7 @@ import type {
     AnySelectMenuInteraction,
     ButtonInteraction,
     ChatInputCommandInteraction,
+    Client,
     ModalSubmitInteraction,
     SlashCommandBuilder,
     SlashCommandOptionsOnlyBuilder,
@@ -48,4 +49,23 @@ export interface ModalHandler {
     idPrefix: string;
     type: "MODAL";
     execute: (interaction: ModalSubmitInteraction, id: string) => Promise<void>;
+}
+
+/** ボタン、セレクトメニュー、モーダルのハンドラー */
+export type InteractionHandler =
+    | ButtonHandler
+    | SelectMenuHandler
+    | ModalHandler;
+
+/**
+ * 1つの機能が登録するコマンドとハンドラー
+ *
+ * start は clientReady のあとに呼ぶ。stop は終了処理で、start と逆の順に呼ぶ。
+ */
+export interface Feature {
+    name: string;
+    commands: Command[];
+    handlers: InteractionHandler[];
+    start?(client: Client<true>): void | Promise<void>;
+    stop?(): void | Promise<void>;
 }

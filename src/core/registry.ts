@@ -1,18 +1,11 @@
 import type {
     ButtonHandler,
     Command,
+    Feature,
     ModalHandler,
     SelectMenuHandler,
 } from "@core/types";
-import { logger } from "@lib/logger";
-import { type Client, Collection } from "discord.js";
-
-/**
- * フィーチャーのセットアップ関数の型
- * @precondition client が ready 状態であること
- * @postcondition フィーチャー固有の初期化処理が完了する
- */
-export type FeatureSetup = (client: Client) => Promise<void>;
+import { Collection } from "discord.js";
 
 export class Registry {
     public readonly commands = new Collection<string, Command>();
@@ -22,46 +15,61 @@ export class Registry {
         SelectMenuHandler
     >();
     public readonly modalHandlers = new Collection<string, ModalHandler>();
-    private readonly setupFns: FeatureSetup[] = [];
-
-    public registerCommand(command: Command) {
-        this.commands.set(command.data.name, command);
-    }
-
-    public registerButtonHandler(handler: ButtonHandler) {
-        this.buttonHandlers.set(handler.idPrefix, handler);
-    }
-
-    public registerSelectMenuHandler(handler: SelectMenuHandler) {
-        this.selectMenuHandlers.set(handler.idPrefix, handler);
-    }
-
-    public registerModalHandler(handler: ModalHandler) {
-        this.modalHandlers.set(handler.idPrefix, handler);
-    }
+    public readonly features: Feature[] = [];
 
     /**
-     * フィーチャーのセットアップ関数を登録する
-     * @param fn - clientReady 時に実行されるセットアップ関数
+     * 機能のコマンドとハンドラーを登録する
+     * @postcondition 機能の一覧の末尾に加わる
+     * @throws コマンド名か、同じ種類のハンドラーの接頭辞がすでに登録されているとき（何も登録しない）
      */
-    public registerSetup(fn: FeatureSetup) {
-        this.setupFns.push(fn);
-    }
+    public registerFeature(feature: Feature): void {
+        const seen = new Set<string>();
+        const assertNew = (
+            key: string,
+            registered: boolean,
+            label: string,
+        ): void => {
+            if (registered || seen.has(key)) {
+                throw new Error(
+                    `${label}「${key}」が重複しています（機能: ${feature.name}）`,
+                );
+            }
+            seen.add(key);
+        };
+        for (const command of feature.commands) {
+            const name = command.data.name;
+            assertNew(`command:${name}`, this.commands.has(name), "コマンド名");
+        }
+        for (const handler of feature.handlers) {
+            const collection = this.collectionOf(handler.type);
+            assertNew(
+                `${handler.type}:${handler.idPrefix}`,
+                collection.has(handler.idPrefix),
+                "ハンドラーの接頭辞",
+            );
+        }
 
-    /**
-     * 登録済みの全セットアップ関数を順次実行する
-     * @precondition client が ready 状態であること
-     * @postcondition 全フィーチャーの初期化が完了する
-     */
-    public async runSetups(client: Client): Promise<void> {
-        for (const fn of this.setupFns) {
-            try {
-                await fn(client);
-            } catch (error) {
-                logger.error("❌ フィーチャーセットアップエラー:", error);
-                throw error;
+        for (const command of feature.commands) {
+            this.commands.set(command.data.name, command);
+        }
+        for (const handler of feature.handlers) {
+            if (handler.type === "BUTTON") {
+                this.buttonHandlers.set(handler.idPrefix, handler);
+            } else if (handler.type === "SELECT") {
+                this.selectMenuHandlers.set(handler.idPrefix, handler);
+            } else {
+                this.modalHandlers.set(handler.idPrefix, handler);
             }
         }
+        this.features.push(feature);
+    }
+
+    private collectionOf(
+        type: "BUTTON" | "SELECT" | "MODAL",
+    ): Collection<string, unknown> {
+        if (type === "BUTTON") return this.buttonHandlers;
+        if (type === "SELECT") return this.selectMenuHandlers;
+        return this.modalHandlers;
     }
 
     /**

@@ -11,7 +11,7 @@ import {
     buildSelectMenu,
 } from "../components/actions";
 import { buildListEmbed } from "../components/embeds";
-import { reminderService } from "../services/reminder-service";
+import type { ReminderService } from "../services/reminder-service";
 import {
     type ListState,
     filterAndSortReminders,
@@ -26,6 +26,7 @@ import { filterVisibleReminders } from "../utils/visibility";
  * @postcondition state の条件で絞り込んで並べたうえで、viewer が閲覧できるものだけを返す
  */
 export async function getListReminders(
+    reminderService: ReminderService,
     viewer: GuildMember,
     state: ListState,
 ): Promise<Reminder[]> {
@@ -41,11 +42,12 @@ export async function getListReminders(
  * 責務: データ取得、フィルタリング、ページ調整、UI構築
  */
 export async function buildReminderListView(
+    reminderService: ReminderService,
     viewer: GuildMember,
     state: ListState,
     selectedId?: string,
 ) {
-    const filtered = await getListReminders(viewer, state);
+    const filtered = await getListReminders(reminderService, viewer, state);
     const totalPages = getTotalPages(filtered.length);
 
     // ページ範囲外の場合は丸める

@@ -14,5 +14,3 @@ export const copyIdHandler: ButtonHandler = {
         });
     },
 };
-
-export default copyIdHandler;

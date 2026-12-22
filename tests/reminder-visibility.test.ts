@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
+import { openDatabase } from "@db/client";
+import { ReminderRepository } from "@db/repositories/reminder-repository";
 import type { Reminder } from "@db/types";
 import {
     type ButtonInteraction,
@@ -6,8 +8,8 @@ import {
     MessageFlags,
     PermissionFlagsBits,
 } from "discord.js";
-import { reloadHandler } from "../src/features/remind/handlers/action-reload";
-import { reminderService } from "../src/features/remind/services/reminder-service";
+import { createReloadHandler } from "../src/features/remind/handlers/action-reload";
+import { ReminderService } from "../src/features/remind/services/reminder-service";
 import {
     checkReminderAccess,
     filterVisibleReminders,
@@ -131,14 +133,14 @@ describe("一覧の絞り込み", () => {
 });
 
 describe("更新ボタン", () => {
-    afterEach(() => {
-        mock.restore();
-    });
-
     test("閲覧できない人が更新を押しても元のメッセージを書き換えない", async () => {
         const guild = setupGuild();
         const reminder = reminderOf("r", "secret");
-        spyOn(reminderService, "getReminderById").mockResolvedValue(reminder);
+        const repository = new ReminderRepository(openDatabase(":memory:"));
+        repository.create(reminder);
+        const reloadHandler = createReloadHandler({
+            reminderService: new ReminderService(repository),
+        });
         const interaction = {
             customId: `remind_reload:${reminder.id}`,
             guildId: "guild",

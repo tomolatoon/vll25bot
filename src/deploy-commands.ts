@@ -7,9 +7,9 @@
  *   bun run deploy --global --guild  両方を登録
  */
 
-import { join } from "node:path";
-import { Loader } from "@core/loader";
 import { Registry } from "@core/registry";
+import { openDatabase } from "@db/client";
+import { createFeatures } from "@features/index";
 import { logger } from "@lib/logger";
 import { REST, Routes } from "discord.js";
 
@@ -34,14 +34,18 @@ const help = () => `📖 使い方:
     GUILD_ID:      ${GUILD_ID || "未設定"}
 `;
 
-// Loaderを使用してコマンドを収集
-const registry = new Registry();
-const loader = new Loader(registry);
-
-const loadCommands = async () => {
-    const featuresPath = join(__dirname, "features");
-    await loader.loadFeatures(featuresPath);
-    return registry.commands.map((cmd) => cmd.data.toJSON());
+/** Bot と同じ機能の一覧からコマンドを集める。本番の DB は開かない */
+const loadCommands = () => {
+    const db = openDatabase(":memory:");
+    try {
+        const registry = new Registry();
+        for (const feature of createFeatures({ db })) {
+            registry.registerFeature(feature);
+        }
+        return registry.commands.map((cmd) => cmd.data.toJSON());
+    } finally {
+        db.close();
+    }
 };
 
 const rest = new REST().setToken(DISCORD_TOKEN);
@@ -77,7 +81,7 @@ if (!deployGlobal && !deployGuild) {
 
 const main = async () => {
     try {
-        const commands = await loadCommands();
+        const commands = loadCommands();
 
         if (deployGlobal) {
             await deployToGlobal(commands);
