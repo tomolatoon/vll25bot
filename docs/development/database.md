@@ -26,7 +26,11 @@ CREATE TABLE IF NOT EXISTS reminders (
     guildId TEXT NOT NULL,
     replyMessageId TEXT,
     replyChannelId TEXT,
-    version INTEGER NOT NULL DEFAULT 0
+    version INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    nextAttemptAt INTEGER,
+    lastError TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_remindAt ON reminders(remindAt);
@@ -46,6 +50,10 @@ CREATE INDEX IF NOT EXISTS idx_remindAt ON reminders(remindAt);
 | replyMessageId | TEXT | NULL | リマインダー作成時の返信メッセージID |
 | replyChannelId | TEXT | NULL | リマインダー作成時の返信チャンネルID |
 | version | INTEGER | NOT NULL | 楽観的ロック用のバージョン番号（デフォルト: 0） |
+| status | TEXT | NOT NULL | 配信の状態（`pending`、`sending`、`failed`） |
+| attempts | INTEGER | NOT NULL | 送信に失敗した回数 |
+| nextAttemptAt | INTEGER | NULL | 再送する日時。NULL なら `remindAt` に送る |
+| lastError | TEXT | NULL | 最後の失敗の理由（利用者に見せる文） |
 
 #### インデックス
 
@@ -69,10 +77,17 @@ export interface Reminder {
     replyMessageId?: string | null;
     replyChannelId?: string | null;
     version: number;           // 楽観的ロック用
+    status: ReminderStatus;    // "pending" | "sending" | "failed"
+    attempts: number;
+    nextAttemptAt: number | null;
+    lastError: string | null;
 }
 
-// リマインダー作成時のデータ型（id, createdAt は自動生成）
-export type ReminderData = Omit<Reminder, "id" | "createdAt">;
+// リマインダー作成時のデータ型（id, createdAt と配信の状態を除く）
+export type ReminderData = Omit<
+    Reminder,
+    "id" | "createdAt" | "status" | "attempts" | "nextAttemptAt" | "lastError"
+>;
 
 // リマインダー検索フィルター
 export interface FilterOptions {
@@ -94,6 +109,7 @@ export interface FilterOptions {
 | バージョン | 内容 |
 |----|------|
 | 1 | `reminders` テーブルを作る。古い形の DB では足りない列（`replyMessageId`、`replyChannelId`、`version`）を足す。`idx_remindAt` を作る |
+| 2 | 配信の状態を表す列（`status`、`attempts`、`nextAttemptAt`、`lastError`）を足す |
 
 ### マイグレーションの仕組み
 
@@ -105,6 +121,36 @@ export interface FilterOptions {
 ### マイグレーションの追加
 
 `MIGRATIONS` の末尾に、`version` を1つ増やした `Migration` を足します。適用済みの項目は書き換えません。
+
+### 前のバージョンに戻すとき
+
+配信の状態の列がないバージョンに戻すときは、起動する前に `failed` の行を削除してください。前のバージョンは `status` を見ないので、失敗したリマインダーを起動の直後に送信します。
+
+```sql
+DELETE FROM reminders WHERE status = 'failed';
+```
+
+## 配信の状態
+
+```
+pending ──期限が来た──▶ sending ──成功──▶ 行を削除
+   ▲                      │
+   ├──一時的な失敗────────┤
+   │                      └─恒久的な失敗、または再送の上限──▶ failed
+   └──────────────日時を指定して編集───────────────────────────┘
+```
+
+状態を変えるのは次の処理だけです。
+
+| 処理 | Repository のメソッド |
+| --- | --- |
+| 期限が来た行を取得する | `claimDue(now)` |
+| 再送を予約する | `markRetry(id, nextAttemptAt, error)` |
+| 送信をあきらめる | `markFailed(id, error)` |
+| 起動時に、送信中のまま残った行を戻す | `releaseSending()` |
+| 日時を編集する | `update(id, { remindAt })` |
+
+`claimDue` は1つの `UPDATE ... RETURNING` で行を `sending` に変えて取得するので、同じ行を2回取得することはありません。
 
 ## Repository Pattern
 

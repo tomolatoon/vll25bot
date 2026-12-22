@@ -141,7 +141,7 @@ const reminder = await reminderService.getReminderById(id);
 if (reminder.createdBy !== interaction.user.id) { ... }
 
 // ✅ Good — centralised, consistent, includes guildId check
-const validation = await validateReminderForUpdate(id, interaction.user.id, interaction.guildId);
+const validation = await validateReminderForUpdate(reminderService, id, interaction.user.id, interaction.guildId);
 if (!validation.success) {
     await interaction.reply({ content: `❌ ${validation.error}`, flags: MessageFlags.Ephemeral });
     return;
@@ -153,19 +153,24 @@ const reminder = validation.reminder; // already fetched, no extra DB round-trip
 
 ## Service vs Handler Responsibility
 
-Service methods (e.g., `delete()`, `cancel()`) are responsible for **their own side-effects** — including updating the original reply message.
+Service methods (e.g., `update()`, `cancel()`) are responsible for **their own side-effects** — including updating the original reply message.
 
 Handlers **MUST NOT duplicate** this by fetching and editing the same Discord message themselves.
 
 ```typescript
 // ❌ Bad — handler re-fetches and edits replyMessageId that service already updated
-await reminderService.delete(id);
+await reminderService.cancel(id, userId, guildId);
 const ch = await interaction.client.channels.fetch(reminder.replyChannelId);
 await (await ch.messages.fetch(reminder.replyMessageId)).edit(...); // duplicate!
 
 // ✅ Good — service handles replyMessage, handler only updates the interaction message
-await reminderService.delete(id);
-await interaction.update({ embeds: [...], components: [...] });
+await interaction.deferUpdate();
+const result = await reminderService.cancel(id, interaction.user.id, interaction.guildId);
+if (!result.success) {
+    await interaction.followUp({ content: `❌ ${describeFailure(result.reason)}`, flags: MessageFlags.Ephemeral });
+    return;
+}
+await interaction.editReply({ embeds: [...], components: [...] });
 ```
 
 ---
