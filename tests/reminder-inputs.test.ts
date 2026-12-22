@@ -4,12 +4,14 @@ import { openDatabase } from "@db/client";
 import { ReminderRepository } from "@db/repositories/reminder-repository";
 import {
     type ChatInputCommandInteraction,
+    MessageFlags,
     type ModalSubmitInteraction,
     PermissionFlagsBits,
 } from "discord.js";
 import { createEditModalHandler } from "../src/features/remind/handlers/modal-edit";
 import { ReminderService } from "../src/features/remind/services/reminder-service";
 import { createAddSubcommand } from "../src/features/remind/subcommands/add";
+import { createCancelSubcommand } from "../src/features/remind/subcommands/cancel";
 import { createModifySubcommand } from "../src/features/remind/subcommands/modify";
 import { fakeChannel, fakeGuild, fakeMember } from "./helpers/fake-discord";
 import { fakeNotifier } from "./helpers/fake-notifier";
@@ -37,7 +39,11 @@ function setup(options: Record<string, string>) {
         grants: { [OWNER]: CAN_SEND, bot: CAN_SEND },
     });
     const guild = fakeGuild({ id: "guild", channels: [channel] });
-    const editReply = mock(async (_payload: unknown) => {});
+    const editReply = mock(async (_payload: unknown) => ({
+        id: "m1",
+        channelId: "c1",
+    }));
+    const reply = mock(async (_payload: unknown) => {});
     const interaction = {
         customId: "remind_edit_modal:r1:0",
         guildId: "guild",
@@ -51,15 +57,15 @@ function setup(options: Record<string, string>) {
         },
         fields: { getTextInputValue: (name: string) => options[name] ?? "" },
         inCachedGuild: () => true,
-        reply: mock(async () => {}),
+        reply,
         deferReply: mock(async () => {}),
         editReply,
-        fetchReply: async () => ({ id: "m1", channelId: "c1" }),
     };
     return {
         repository,
         deps,
         editReply,
+        reply,
         command: interaction as unknown as ChatInputCommandInteraction,
         modal: interaction as unknown as ModalSubmitInteraction,
     };
@@ -113,6 +119,25 @@ describe("編集モーダルの version", () => {
         expect(repository.findById("r1")?.message).toBe("新しい本文");
     });
 
+    test("本人だけに見える形で応答を保留する", async () => {
+        const { repository, deps, modal } = setup(INPUT);
+        repository.create(reminderOf());
+        await createEditModalHandler(deps).execute(modal, "r1");
+        expect(modal.deferReply).toHaveBeenCalledWith({
+            flags: MessageFlags.Ephemeral,
+        });
+    });
+
+    test("開いている間に送信先も変わって送れなくなっていたら、変更されたことを伝える", async () => {
+        const { repository, deps, modal, editReply } = setup(INPUT);
+        repository.create(reminderOf());
+        repository.update("r1", { channelId: "deleted" });
+        await createEditModalHandler(deps).execute(modal, "r1");
+        expect(editReply.mock.calls).toEqual([
+            [{ content: expect.stringContaining("別の画面で変更されました") }],
+        ]);
+    });
+
     test("開いている間に変わっていたら断る", async () => {
         const { repository, deps, modal, editReply } = setup(INPUT);
         repository.create(reminderOf());
@@ -137,4 +162,35 @@ describe("編集モーダルの version", () => {
             expect(repository.findById("r1")?.message).toBe("本文");
         },
     );
+});
+
+describe("断る編集と解除", () => {
+    const MESSAGE = { id: "r1", message: "新しい本文" };
+    const NO_CHANNEL = {
+        content: expect.stringContaining("送信先のチャンネルが見つからない"),
+    };
+    const NOT_OWNER = {
+        content: expect.stringContaining("自分が登録したリマインダーのみ"),
+    };
+
+    test("送信先に送れなければ、/remind modify でも編集モーダルでも変えない", async () => {
+        const { repository, deps, command, modal, reply, editReply } =
+            setup(MESSAGE);
+        repository.create(reminderOf({ channelId: "deleted" }));
+        await createModifySubcommand(deps).execute(command);
+        expect(reply.mock.calls).toMatchObject([[NO_CHANNEL]]);
+        await createEditModalHandler(deps).execute(modal, "r1");
+        expect(editReply.mock.calls).toMatchObject([[NO_CHANNEL]]);
+        expect(repository.findById("r1")?.message).toBe("本文");
+    });
+
+    test("ほかの人のリマインダーは、編集も解除もしない", async () => {
+        const { repository, deps, command, reply, editReply } = setup(MESSAGE);
+        repository.create(reminderOf({ createdBy: "other" }));
+        await createModifySubcommand(deps).execute(command);
+        expect(reply.mock.calls).toMatchObject([[NOT_OWNER]]);
+        await createCancelSubcommand(deps).execute(command);
+        expect(editReply.mock.calls).toMatchObject([[NOT_OWNER]]);
+        expect(repository.findById("r1")?.message).toBe("本文");
+    });
 });

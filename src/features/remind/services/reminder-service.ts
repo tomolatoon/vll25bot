@@ -111,12 +111,23 @@ export class ReminderService {
     /**
      * 編集か解除の対象を取得する
      * @postcondition 登録者本人が、同じサーバーで、送信中でないものを操作するときだけ成功する
+     *   expectedVersion を渡すと、そのあとに内容が変わっていれば conflict で断る
      */
-    getEditable(actor: Actor, id: string): Result<Reminder> {
+    getEditable(
+        actor: Actor,
+        id: string,
+        expectedVersion?: number,
+    ): Result<Reminder> {
         const found = this.get(actor, id);
         if (!found.ok) return found;
         if (found.value.createdBy !== actor.userId) return refuse("not_owner");
         if (found.value.status === "sending") return refuse("sending");
+        if (
+            expectedVersion !== undefined &&
+            found.value.version !== expectedVersion
+        ) {
+            return refuse("conflict");
+        }
         return found;
     }
 
@@ -132,16 +143,10 @@ export class ReminderService {
         changes: ReminderChanges,
         expectedVersion?: number,
     ): Promise<Result<Reminder>> {
-        const found = this.getEditable(actor, id);
+        const found = this.getEditable(actor, id, expectedVersion);
         if (!found.ok) return found;
         const existing = found.value;
 
-        if (
-            expectedVersion !== undefined &&
-            existing.version !== expectedVersion
-        ) {
-            return refuse("conflict");
-        }
         if (changes.remindAt === undefined) {
             if (existing.status === "failed") {
                 return refuse("datetime_required");

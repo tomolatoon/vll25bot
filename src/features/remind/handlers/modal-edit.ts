@@ -35,7 +35,12 @@ export function createEditModalHandler(deps: RemindDeps): ModalHandler {
             }
 
             const actor = actorOf(interaction);
-            const found = reminderService.getEditable(actor, reminderId);
+            const expectedVersion = Number.parseInt(version, 10);
+            const found = reminderService.getEditable(
+                actor,
+                reminderId,
+                expectedVersion,
+            );
             if (!found.ok) {
                 await interaction.editReply({
                     content: `❌ ${describeFailure(found.reason)}`,
@@ -79,7 +84,7 @@ export function createEditModalHandler(deps: RemindDeps): ModalHandler {
                     message: newMessage,
                     remindAt: dateValidation.date?.getTime(),
                 },
-                Number.parseInt(version, 10),
+                expectedVersion,
             );
 
             if (!result.ok) {

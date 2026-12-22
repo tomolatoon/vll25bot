@@ -111,12 +111,10 @@ export function createAddSubcommand(deps: RemindDeps): Subcommand {
 
             const row = buildReminderButtons(reminder.id);
 
-            await interaction.editReply({
+            const replyMessage = await interaction.editReply({
                 embeds: [buildReminderEmbed(reminder)],
                 components: [row],
             });
-
-            const replyMessage = await interaction.fetchReply();
 
             await reminderService.attachReply(
                 reminder,
