@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync } from "node:fs";
 import { REMINDER_FILE_PATH } from "@/constants";
 import { ReminderRepository } from "@db/repositories/reminder-repository";
 import type { ReminderData } from "@db/types";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 
 export class MigrationService {
     public async restoreFromJson(): Promise<number> {

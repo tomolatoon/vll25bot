@@ -7,7 +7,7 @@
  *   bun run clear --global --guild  両方を削除
  */
 
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import { REST, Routes } from "discord.js";
 
 const { DISCORD_TOKEN, CLIENT_ID, GUILD_ID } = Bun.env;

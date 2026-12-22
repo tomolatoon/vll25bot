@@ -1,5 +1,5 @@
 import type { Reminder } from "@db/types";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import {
     LIST_NAV_NEXT_PREFIX,
     LIST_NAV_PREV_PREFIX,

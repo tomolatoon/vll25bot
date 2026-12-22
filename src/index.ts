@@ -1,5 +1,5 @@
 import { CustomClient } from "@core/client";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 
 // CustomClient のインスタンスを作成・初期化
 const client = new CustomClient();

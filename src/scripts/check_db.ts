@@ -1,6 +1,6 @@
 import { db } from "@db/client";
 import type { Reminder } from "@db/types";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 
 type ReminderRow = Reminder;
 

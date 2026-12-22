@@ -1,7 +1,7 @@
 import { ConcurrencyError } from "@db/errors";
 import { ReminderRepository } from "@db/repositories/reminder-repository";
 import type { Reminder, ReminderData } from "@db/types";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import type {
     ActionRowBuilder,
     Client,

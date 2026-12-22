@@ -4,7 +4,7 @@
  * 重み付け抽選で運勢を表示。大吉・大凶は出にくい設定。
  */
 
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import {
     type ChatInputCommandInteraction,
     EmbedBuilder,

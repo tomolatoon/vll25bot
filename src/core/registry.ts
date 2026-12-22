@@ -4,7 +4,7 @@ import type {
     ModalHandler,
     SelectMenuHandler,
 } from "@core/types";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import { type Client, Collection } from "discord.js";
 
 /**

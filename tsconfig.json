@@ -15,7 +15,6 @@
       "@db/*": ["src/db/*"],
       "@features/*": ["src/features/*"],
       "@lib/*": ["src/lib/*"],
-      "@utils/*": ["src/utils/*"],
       "@/*": ["src/*"]
     }
   },

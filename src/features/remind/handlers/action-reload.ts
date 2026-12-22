@@ -1,5 +1,5 @@
 import type { ButtonHandler } from "@core/types";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import { type ButtonInteraction, EmbedBuilder, MessageFlags } from "discord.js";
 import { buildReminderButtons } from "../components/actions";
 import {

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { env } from "@config/env";
 import { Loader } from "@core/loader";
 import { Registry } from "@core/registry";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import {
     Client,
     GatewayIntentBits,

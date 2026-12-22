@@ -2,7 +2,7 @@
  * ping.ts - Botの応答速度を確認するコマンド
  */
 
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import {
     type ChatInputCommandInteraction,
     MessageFlags,

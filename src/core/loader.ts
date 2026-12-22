@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Registry } from "@core/registry";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import type {
     ButtonHandler,
     Command,

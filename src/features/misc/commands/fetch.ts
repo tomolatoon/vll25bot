@@ -4,7 +4,7 @@
  * 実行者が閲覧できるメッセージだけを、実行したチャンネルに転送する。
  */
 
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import {
     type ChatInputCommandInteraction,
     MessageFlags,

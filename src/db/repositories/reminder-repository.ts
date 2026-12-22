@@ -1,7 +1,7 @@
 import { db } from "@db/client";
 import { ConcurrencyError, DatabaseError } from "@db/errors";
 import type { FilterOptions, Reminder, ReminderData } from "@db/types";
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import { v4 as uuidv4 } from "uuid";
 
 export class ReminderRepository {
