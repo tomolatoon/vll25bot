@@ -13,6 +13,18 @@ export const INITIAL_CHECK_DELAY_MS = 1000;
 export const SCHEDULE_BUFFER_MS = 10 * 1000;
 
 // ─── 送信 ───
+/** 期限の確認の間隔の上限 (ms) */
+export const SCHEDULER_MAX_WAIT_MS = 60 * 1000;
+/** 停止するときに送信中のものを待つ時間の上限 (ms) */
+export const SCHEDULER_STOP_TIMEOUT_MS = 10 * 1000;
+/** 失敗してから再送するまでの時間 (ms)。n 回目の失敗のあとは n 番目の値を使い、使い切ったらあきらめる */
+export const RETRY_DELAYS_MS: readonly number[] = [
+    30 * 1000,
+    60 * 1000,
+    5 * 60 * 1000,
+    15 * 60 * 1000,
+    60 * 60 * 1000,
+];
 /** nonce の最大文字数（Discord の上限） */
 export const NONCE_MAX_LENGTH = 25;
 
