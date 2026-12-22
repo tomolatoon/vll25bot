@@ -150,7 +150,7 @@ describe("更新ボタン", () => {
             followUp: mock(async () => {}),
         } as unknown as ButtonInteraction;
 
-        await reloadHandler.execute(interaction);
+        await reloadHandler.execute(interaction, reminder.id);
 
         expect(interaction.editReply).not.toHaveBeenCalled();
         expect(interaction.followUp).toHaveBeenCalledWith({

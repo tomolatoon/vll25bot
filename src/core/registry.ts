@@ -75,9 +75,8 @@ export class Registry {
         customId: string,
     ): { handler: T; args: string } | null {
         // "prefix:args" または "prefix" の形式で単純なプレフィックス一致を行う
-        const parts = customId.split(":");
-        const prefix = parts[0];
-        const args = parts.slice(1).join(":");
+        const [prefix = "", ...rest] = customId.split(":");
+        const args = rest.join(":");
 
         const handler = collection.get(prefix);
         if (handler) {
