@@ -7,15 +7,19 @@ import { openDatabase } from "@db/client";
 import { MIGRATIONS, type Migration, applyMigrations } from "@db/migrations";
 
 const CURRENT_COLUMNS = [
+    "attempts",
     "channelId",
     "createdAt",
     "createdBy",
     "guildId",
     "id",
+    "lastError",
     "message",
+    "nextAttemptAt",
     "remindAt",
     "replyChannelId",
     "replyMessageId",
+    "status",
     "version",
 ];
 
@@ -78,16 +82,30 @@ describe("マイグレーション", () => {
             applyMigrations(db);
             expect(columnsOf(db)).toEqual(CURRENT_COLUMNS);
             expect(
-                db.query("SELECT id, message, version FROM reminders").all(),
-            ).toEqual([{ id: "r1", message: "本文", version: 0 }]);
-            expect(userVersionOf(db)).toBe(1);
+                db
+                    .query(
+                        "SELECT id, message, version, status, attempts, nextAttemptAt, lastError FROM reminders",
+                    )
+                    .all(),
+            ).toEqual([
+                {
+                    id: "r1",
+                    message: "本文",
+                    version: 0,
+                    status: "pending",
+                    attempts: 0,
+                    nextAttemptAt: null,
+                    lastError: null,
+                },
+            ]);
+            expect(userVersionOf(db)).toBe(2);
             db.close();
         },
     );
 
     test("失敗したマイグレーションだけを戻して例外を投げる", () => {
         const failing: Migration = {
-            version: 2,
+            version: MIGRATIONS.length + 1,
             description: "失敗するマイグレーション",
             up(db) {
                 db.run("CREATE TABLE half_done (x INTEGER)");
@@ -98,7 +116,7 @@ describe("マイグレーション", () => {
         expect(() => applyMigrations(db, [...MIGRATIONS, failing])).toThrow(
             "途中で失敗",
         );
-        expect(userVersionOf(db)).toBe(1);
+        expect(userVersionOf(db)).toBe(MIGRATIONS.length);
         expect(
             db
                 .query(
@@ -124,6 +142,19 @@ describe("適用前のバックアップ", () => {
         expect(backup.query("SELECT id FROM reminders").all()).toEqual([
             { id: "r1" },
         ]);
+        backup.close();
+    });
+
+    test("前の段階のファイルを開くと、その番号のバックアップを作る", () => {
+        const path = join(tempDir(), "reminders.db");
+        const previous = new Database(path);
+        applyMigrations(previous, MIGRATIONS.slice(0, 1));
+        previous.close();
+
+        openDatabase(path).close();
+
+        const backup = new Database(`${path}.v1.bak`, { readonly: true });
+        expect(columnsOf(backup)).not.toContain("status");
         backup.close();
     });
 

@@ -4,6 +4,7 @@ import { openDatabase } from "@db/client";
 import { ReminderRepository } from "@db/repositories/reminder-repository";
 import type { Reminder } from "@db/types";
 import { ReminderService } from "../src/features/remind/services/reminder-service";
+import { reminderOf } from "./helpers/reminder";
 
 describe("メンションの設定", () => {
     test("Bot の既定ではユーザーへのメンションだけを許可する", () => {
@@ -14,18 +15,10 @@ describe("メンションの設定", () => {
 
     test("リマインダーは登録時に確認したメンションをそのまま送る", async () => {
         const send = mock(async () => ({}));
-        const reminder: Reminder = {
-            id: "mention-test",
-            channelId: "channel",
+        const reminder = reminderOf({
             message: "@everyone 集合",
             remindAt: Date.now(),
-            createdAt: Date.now(),
-            createdBy: "user",
-            guildId: "guild",
-            replyMessageId: null,
-            replyChannelId: null,
-            version: 0,
-        };
+        });
         const repository = new ReminderRepository(openDatabase(":memory:"));
         repository.create(reminder);
         // 送信処理は private なので、Discord の Client だけを偽物に差し替えて直接呼ぶ

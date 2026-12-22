@@ -56,6 +56,20 @@ export const MIGRATIONS: readonly Migration[] = [
             );
         },
     },
+    {
+        version: 2,
+        description: "配信の状態を表す列を足す",
+        up(db) {
+            db.run(
+                "ALTER TABLE reminders ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'",
+            );
+            db.run(
+                "ALTER TABLE reminders ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0",
+            );
+            db.run("ALTER TABLE reminders ADD COLUMN nextAttemptAt INTEGER");
+            db.run("ALTER TABLE reminders ADD COLUMN lastError TEXT");
+        },
+    },
 ];
 
 /** 現在の user_version を返す */

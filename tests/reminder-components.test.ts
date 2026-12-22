@@ -1,22 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { Reminder } from "@db/types";
 import type { ModalBuilder } from "discord.js";
 import { buildReminderDetailEmbed } from "../src/features/remind/components/embeds";
 import { buildEditReminderModal } from "../src/features/remind/components/modals";
 import { buildChangesArray } from "../src/features/remind/utils/validation";
+import { reminderOf } from "./helpers/reminder";
 
-const REMINDER: Reminder = {
-    id: "id",
-    channelId: "channel",
-    message: "本文",
-    remindAt: Date.UTC(2030, 0, 1),
-    createdAt: Date.UTC(2029, 0, 1),
-    createdBy: "user",
-    guildId: "guild",
-    replyMessageId: null,
-    replyChannelId: null,
-    version: 0,
-};
+const REMINDER = reminderOf({ id: "id" });
 
 type TextInputJson = {
     custom_id: string;
