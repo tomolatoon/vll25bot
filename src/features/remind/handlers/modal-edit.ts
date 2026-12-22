@@ -1,5 +1,5 @@
 import type { ModalHandler } from "@core/types";
-import { MessageFlags, type ModalSubmitInteraction } from "discord.js";
+import { MessageFlags } from "discord.js";
 import { buildUpdateResponseEmbed } from "../components/embeds";
 import { describeFailure } from "../components/failures";
 import { MODAL_ID_REMIND_EDIT } from "../constants";
@@ -16,8 +16,8 @@ export function createEditModalHandler(deps: RemindDeps): ModalHandler {
     return {
         idPrefix: MODAL_ID_REMIND_EDIT,
         type: "MODAL",
-        async execute(interaction: ModalSubmitInteraction) {
-            const [, reminderId, version] = interaction.customId.split(":");
+        async execute(interaction, args) {
+            const [reminderId, version] = args;
             if (!reminderId || !interaction.inCachedGuild()) return;
 
             const newMessage = interaction.fields.getTextInputValue("message");

@@ -50,3 +50,18 @@ export interface FilterOptions {
     minRemindAt?: number;
     maxRemindAt?: number;
 }
+
+export type SortOrder = "asc" | "desc";
+
+/** 一覧の条件。閲覧者が見られるものだけに絞る */
+export interface ReminderListQuery {
+    guildId: string;
+    /** 一覧を見る人。本人が登録したものは、送信先にかかわらず含める */
+    viewerId: string;
+    /** ほかの人が登録したものは、送信先がこの中にあるときだけ含める */
+    viewableChannelIds: readonly string[];
+    /** 送信先での絞り込み */
+    channelId?: string;
+    /** 登録者での絞り込み */
+    createdBy?: string;
+}

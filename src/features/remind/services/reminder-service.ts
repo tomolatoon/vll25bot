@@ -3,9 +3,9 @@
  */
 import { ConcurrencyError } from "@db/errors";
 import type { ReminderRepository } from "@db/repositories/reminder-repository";
-import type { Reminder } from "@db/types";
+import type { Reminder, ReminderListQuery, SortOrder } from "@db/types";
 import { logger } from "@lib/logger";
-import { REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
+import { REMINDERS_PER_PAGE, REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import type {
     Actor,
     Notifier,
@@ -14,6 +14,14 @@ import type {
     Result,
 } from "../types";
 import type { ReminderScheduler } from "./scheduler";
+
+/** 一覧の1ページ分 */
+export type ReminderPage = {
+    items: Reminder[];
+    /** 0から始まるページ番号 */
+    page: number;
+    totalPages: number;
+};
 
 function succeed<T>(value: T): Result<T> {
     return { ok: true, value };
@@ -187,8 +195,31 @@ export class ReminderService {
         return found;
     }
 
-    getByGuild(guildId: string): Reminder[] {
-        return this.repository.findAll({ guildId });
+    /** 閲覧者以外が登録したリマインダーの送信先。閲覧できるかを調べるために使う */
+    listOthersChannelIds(
+        query: Omit<ReminderListQuery, "viewableChannelIds">,
+    ): string[] {
+        return this.repository.findOthersChannelIds(query);
+    }
+
+    /**
+     * 条件に合う1ページ分を取得する
+     * @postcondition page は範囲の中に丸める。1件もなければ、0ページ目で全1ページとする
+     */
+    list(
+        query: ReminderListQuery & { order: SortOrder; page: number },
+    ): ReminderPage {
+        const totalPages = Math.max(
+            1,
+            Math.ceil(this.repository.count(query) / REMINDERS_PER_PAGE),
+        );
+        const page = Math.min(Math.max(query.page, 0), totalPages - 1);
+        const items = this.repository.findPage(query, {
+            order: query.order,
+            limit: REMINDERS_PER_PAGE,
+            offset: page * REMINDERS_PER_PAGE,
+        });
+        return { items, page, totalPages };
     }
 
     private tryUpdate(id: string, changes: ReminderChanges): Result<Reminder> {

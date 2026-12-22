@@ -1,3 +1,4 @@
+import { parseCustomId } from "@core/custom-id";
 import type {
     ButtonHandler,
     Command,
@@ -6,6 +7,9 @@ import type {
     SelectMenuHandler,
 } from "@core/types";
 import { Collection } from "discord.js";
+
+/** customId から選んだハンドラーと、分解済みの引数 */
+type Resolved<T> = { handler: T; args: string[] };
 
 export class Registry {
     public readonly commands = new Collection<string, Command>();
@@ -73,59 +77,33 @@ export class Registry {
     }
 
     /**
-     * ハンドラーを解決する汎用メソッド
-     * @param collection - ハンドラーのコレクション
-     * @param customId - カスタムID
-     * @returns ハンドラーと引数、見つからない場合は null
+     * customId の接頭辞が完全に一致するハンドラーを選ぶ
+     * @postcondition 該当するハンドラーがなければ null
      */
-    private resolveHandler<T extends { idPrefix: string }>(
+    private resolveHandler<T>(
         collection: Collection<string, T>,
         customId: string,
-    ): { handler: T; args: string } | null {
-        // "prefix:args" または "prefix" の形式で単純なプレフィックス一致を行う
-        const [prefix = "", ...rest] = customId.split(":");
-        const args = rest.join(":");
-
+    ): Resolved<T> | null {
+        const { prefix, args } = parseCustomId(customId);
         const handler = collection.get(prefix);
-        if (handler) {
-            return { handler, args };
-        }
-
-        // フォールバック: 前方一致（最長一致）
-        let bestMatch: T | null = null;
-        let bestLength = 0;
-
-        for (const [key, h] of collection) {
-            if (customId.startsWith(key)) {
-                if (key.length > bestLength) {
-                    bestMatch = h;
-                    bestLength = key.length;
-                }
-            }
-        }
-
-        if (bestMatch) {
-            return { handler: bestMatch, args: customId.slice(bestLength) };
-        }
-
-        return null;
+        return handler ? { handler, args } : null;
     }
 
     public resolveButtonHandler(
         customId: string,
-    ): { handler: ButtonHandler; args: string } | null {
+    ): Resolved<ButtonHandler> | null {
         return this.resolveHandler(this.buttonHandlers, customId);
     }
 
     public resolveModalHandler(
         customId: string,
-    ): { handler: ModalHandler; args: string } | null {
+    ): Resolved<ModalHandler> | null {
         return this.resolveHandler(this.modalHandlers, customId);
     }
 
     public resolveSelectMenuHandler(
         customId: string,
-    ): { handler: SelectMenuHandler; args: string } | null {
+    ): Resolved<SelectMenuHandler> | null {
         return this.resolveHandler(this.selectMenuHandlers, customId);
     }
 }

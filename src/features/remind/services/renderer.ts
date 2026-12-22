@@ -1,4 +1,6 @@
-import type { Reminder } from "@db/types";
+/**
+ * renderer.ts - 一覧の取得と描画
+ */
 import type {
     ActionRowBuilder,
     GuildMember,
@@ -11,58 +13,66 @@ import {
     buildSelectMenu,
 } from "../components/actions";
 import { buildListEmbed } from "../components/embeds";
-import type { ReminderService } from "../services/reminder-service";
-import {
-    type ListState,
-    filterAndSortReminders,
-    getPageItems,
-    getTotalPages,
-} from "../utils/list";
-import { filterVisibleReminders } from "../utils/visibility";
+import type {
+    ReminderPage,
+    ReminderService,
+} from "../services/reminder-service";
+import type { ListState } from "../utils/list";
+import { filterViewableChannels } from "../utils/visibility";
 
 /**
- * 一覧に表示するリマインダーを返す
+ * 一覧の1ページ分を取得する
  * @precondition viewer は一覧を開いたサーバーのメンバーで、情報が最新である
- * @postcondition state の条件で絞り込んで並べたうえで、viewer が閲覧できるものだけを返す
+ * @postcondition viewer が閲覧できるものだけを含み、件数とページ数も同じ条件で数える
  */
-export async function getListReminders(
+export async function fetchListPage(
     reminderService: ReminderService,
     viewer: GuildMember,
     state: ListState,
-): Promise<Reminder[]> {
-    const allReminders = reminderService.getByGuild(viewer.guild.id);
-    return filterVisibleReminders(
-        filterAndSortReminders(allReminders, state),
+): Promise<ReminderPage> {
+    const query = {
+        guildId: viewer.guild.id,
+        viewerId: viewer.id,
+        channelId: state.channelId,
+        createdBy: state.userId,
+    };
+    const viewableChannelIds = await filterViewableChannels(
+        reminderService.listOthersChannelIds(query),
         viewer,
     );
+    return reminderService.list({
+        ...query,
+        viewableChannelIds,
+        order: state.order,
+        page: state.page,
+    });
 }
 
 /**
- * リマインダー一覧の描画用データ（Embedとコンポーネント）を構築する
- * 責務: データ取得、フィルタリング、ページ調整、UI構築
+ * 一覧の Embed とコンポーネントを作る
+ * @precondition fetchListPage と同じ
+ * @postcondition ページが範囲の外なら、最も近いページを表示する
  */
 export async function buildReminderListView(
     reminderService: ReminderService,
     viewer: GuildMember,
-    state: ListState,
+    requested: ListState,
     selectedId?: string,
 ) {
-    const filtered = await getListReminders(reminderService, viewer, state);
-    const totalPages = getTotalPages(filtered.length);
-
-    // ページ範囲外の場合は丸める
-    state.page = Math.max(0, Math.min(state.page, Math.max(0, totalPages - 1)));
-
-    const pageItems = getPageItems(filtered, state.page);
-    const embed = buildListEmbed(pageItems, state, totalPages);
+    const { items, page, totalPages } = await fetchListPage(
+        reminderService,
+        viewer,
+        requested,
+    );
+    const state = { ...requested, page };
 
     const components: ActionRowBuilder<MessageActionRowComponentBuilder>[] = [];
-    if (pageItems.length > 0) {
-        components.push(buildSelectMenu(pageItems, state, selectedId));
+    if (items.length > 0) {
+        components.push(buildSelectMenu(items, state, selectedId));
         components.push(buildActionButtons(state, selectedId));
     }
     components.push(buildPaginationButtons(state, totalPages));
     components.push(buildOtherNavButtons(state));
 
-    return { embed, components };
+    return { embed: buildListEmbed(items, state, totalPages), components };
 }

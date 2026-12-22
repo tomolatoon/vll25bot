@@ -286,3 +286,17 @@ describe("DB のエラー", () => {
         expect(interaction.isThinking()).toBe(false);
     });
 });
+
+test("該当するハンドラーがなければ、開き直すように本人だけに返答する", async () => {
+    const stale = {
+        content: expect.stringContaining("開き直してください"),
+        flags: MessageFlags.Ephemeral,
+    };
+    const button = await run(
+        {},
+        { customId: "remind_list_next:0:asc", isButton: () => true },
+    );
+    expect(button.reply.mock.calls).toEqual([[stale]]);
+    const command = await run({}, commandOf("removed"));
+    expect(command.reply).toHaveBeenCalledTimes(1);
+});

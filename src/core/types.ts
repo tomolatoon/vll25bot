@@ -20,35 +20,41 @@ export interface Command {
 
 /**
  * ボタンハンドラーの共通インターフェース
- * customId format: "{idPrefix}:{args}"
+ * customId が `{idPrefix}:{引数1}:{引数2}...` のものを扱う。args は分解済みの引数
  */
 export interface ButtonHandler {
     idPrefix: string;
     type: "BUTTON";
-    execute: (interaction: ButtonInteraction, id: string) => Promise<void>;
+    execute(
+        interaction: ButtonInteraction,
+        args: readonly string[],
+    ): Promise<void>;
 }
 
 /**
  * セレクトメニューハンドラーの共通インターフェース
- * customId format: "{idPrefix}:{args}"
+ * customId が `{idPrefix}:{引数1}:{引数2}...` のものを扱う。args は分解済みの引数
  */
 export interface SelectMenuHandler {
     idPrefix: string;
     type: "SELECT";
-    execute: (
+    execute(
         interaction: AnySelectMenuInteraction,
-        id: string,
-    ) => Promise<void>;
+        args: readonly string[],
+    ): Promise<void>;
 }
 
 /**
  * モーダルハンドラーの共通インターフェース
- * customId format: "{idPrefix}:{args}"
+ * customId が `{idPrefix}:{引数1}:{引数2}...` のものを扱う。args は分解済みの引数
  */
 export interface ModalHandler {
     idPrefix: string;
     type: "MODAL";
-    execute: (interaction: ModalSubmitInteraction, id: string) => Promise<void>;
+    execute(
+        interaction: ModalSubmitInteraction,
+        args: readonly string[],
+    ): Promise<void>;
 }
 
 /** ボタン、セレクトメニュー、モーダルのハンドラー */

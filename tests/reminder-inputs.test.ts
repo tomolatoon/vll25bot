@@ -1,5 +1,6 @@
 /** /remind add、/remind modify、編集モーダルの結果を、実際のサービスで確かめる */
 import { describe, expect, mock, test } from "bun:test";
+import { parseCustomId } from "@core/custom-id";
 import { openDatabase } from "@db/client";
 import { ReminderRepository } from "@db/repositories/reminder-repository";
 import {
@@ -103,7 +104,10 @@ describe("失敗したリマインダーを、日時を指定せずに編集す�
         });
         repository.create(reminderOf());
         repository.markFailed("r1", "権限なし");
-        await createEditModalHandler(deps).execute(modal, "r1");
+        await createEditModalHandler(deps).execute(
+            modal,
+            parseCustomId(modal.customId).args,
+        );
         expect(editReply.mock.calls).toEqual([[DATETIME_REQUIRED]]);
         expect(repository.findById("r1")?.message).toBe("本文");
     });
@@ -115,7 +119,10 @@ describe("編集モーダルの version", () => {
     test("開いた時点から変わっていなければ編集する", async () => {
         const { repository, deps, modal } = setup(INPUT);
         repository.create(reminderOf());
-        await createEditModalHandler(deps).execute(modal, "r1");
+        await createEditModalHandler(deps).execute(
+            modal,
+            parseCustomId(modal.customId).args,
+        );
         expect(repository.findById("r1")?.message).toBe("新しい本文");
     });
 
@@ -142,7 +149,10 @@ describe("編集モーダルの version", () => {
         const { repository, deps, modal, editReply } = setup(INPUT);
         repository.create(reminderOf());
         repository.update("r1", { message: "先の編集" });
-        await createEditModalHandler(deps).execute(modal, "r1");
+        await createEditModalHandler(deps).execute(
+            modal,
+            parseCustomId(modal.customId).args,
+        );
         expect(editReply.mock.calls).toEqual([
             [{ content: expect.stringContaining("別の画面で変更されました") }],
         ]);
@@ -155,7 +165,10 @@ describe("編集モーダルの version", () => {
             const { repository, deps, modal, editReply } = setup(INPUT);
             Object.assign(modal, { customId });
             repository.create(reminderOf());
-            await createEditModalHandler(deps).execute(modal, "r1");
+            await createEditModalHandler(deps).execute(
+                modal,
+                parseCustomId(modal.customId).args,
+            );
             expect(editReply.mock.calls).toEqual([
                 [{ content: expect.stringContaining("開き直してください") }],
             ]);

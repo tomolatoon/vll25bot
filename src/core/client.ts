@@ -1,19 +1,13 @@
 import { Registry } from "@core/registry";
+import { FAILURE_REPLY, STALE_SCREEN_REPLY } from "@core/replies";
 import type { Feature } from "@core/types";
 import { logger } from "@lib/logger";
 import {
     Client,
     GatewayIntentBits,
     type Interaction,
-    type InteractionReplyOptions,
-    MessageFlags,
     Partials,
 } from "discord.js";
-
-const FAILURE_REPLY = {
-    content: "❌ エラーが発生しました。",
-    flags: MessageFlags.Ephemeral,
-} as const satisfies InteractionReplyOptions;
 
 /** ログに残す、操作の種類 */
 function describeInteraction(interaction: Interaction): string {
@@ -133,6 +127,7 @@ export class CustomClient extends Client {
                         logger.warn(
                             `⚠️ コマンドハンドラーが見つかりません: ${interaction.commandName}`,
                         );
+                        await interaction.reply(FAILURE_REPLY);
                         return;
                     }
 
@@ -147,6 +142,7 @@ export class CustomClient extends Client {
                         logger.warn(
                             `⚠️ ボタンハンドラーが見つかりません: ${interaction.customId}`,
                         );
+                        await interaction.reply(STALE_SCREEN_REPLY);
                     }
                 } else if (interaction.isModalSubmit()) {
                     const result = this.registry.resolveModalHandler(
@@ -158,6 +154,7 @@ export class CustomClient extends Client {
                         logger.warn(
                             `⚠️ モーダルハンドラーが見つかりません: ${interaction.customId}`,
                         );
+                        await interaction.reply(STALE_SCREEN_REPLY);
                     }
                 } else if (interaction.isAnySelectMenu()) {
                     const result = this.registry.resolveSelectMenuHandler(
@@ -169,6 +166,7 @@ export class CustomClient extends Client {
                         logger.warn(
                             `⚠️ セレクトメニューハンドラーが見つかりません: ${interaction.customId}`,
                         );
+                        await interaction.reply(STALE_SCREEN_REPLY);
                     }
                 }
             } catch (error) {

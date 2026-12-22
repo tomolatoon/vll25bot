@@ -1,6 +1,12 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { ConcurrencyError, DatabaseError } from "@db/errors";
-import type { FilterOptions, Reminder, ReminderData } from "@db/types";
+import type {
+    FilterOptions,
+    Reminder,
+    ReminderData,
+    ReminderListQuery,
+    SortOrder,
+} from "@db/types";
 import { logger } from "@lib/logger";
 import { v4 as uuidv4 } from "uuid";
 
@@ -94,6 +100,55 @@ export class ReminderRepository {
                 error,
             );
         }
+    }
+
+    /**
+     * 閲覧者以外が登録したリマインダーの送信先を取得する
+     * @postcondition 重複なく返す
+     */
+    findOthersChannelIds(
+        query: Omit<ReminderListQuery, "viewableChannelIds">,
+    ): string[] {
+        return this.guard("送信先の一覧の取得", () => {
+            const { conditions, params } = listFilter(query);
+            const rows = this.db
+                .query(
+                    `SELECT DISTINCT channelId FROM reminders WHERE ${[...conditions, "createdBy <> ?"].join(" AND ")}`,
+                )
+                .all(...params, query.viewerId) as { channelId: string }[];
+            return rows.map((row) => row.channelId);
+        });
+    }
+
+    /** 一覧の条件に合う件数 */
+    count(query: ReminderListQuery): number {
+        return this.guard("件数の取得", () => {
+            const { where, params } = visibleListWhere(query);
+            const row = this.db
+                .query(`SELECT COUNT(*) AS total FROM reminders ${where}`)
+                .get(...params) as { total: number };
+            return row.total;
+        });
+    }
+
+    /**
+     * 一覧の1ページ分を取得する
+     * @postcondition 日時の順に並べる。同じ日時なら ID の順にするので、ページの間で重複も抜けもない
+     */
+    findPage(
+        query: ReminderListQuery,
+        page: { order: SortOrder; limit: number; offset: number },
+    ): Reminder[] {
+        return this.guard("一覧の取得", () => {
+            const { where, params } = visibleListWhere(query);
+            const direction = page.order === "asc" ? "ASC" : "DESC";
+            return this.db
+                .query(
+                    `SELECT * FROM reminders ${where}
+                    ORDER BY remindAt ${direction}, id ${direction} LIMIT ? OFFSET ?`,
+                )
+                .all(...params, page.limit, page.offset) as Reminder[];
+        });
     }
 
     /**
@@ -265,6 +320,38 @@ export class ReminderRepository {
             );
         }
     }
+}
+
+/** 一覧の絞り込みの条件と引数を作る。閲覧できるかどうかは含めない */
+function listFilter(query: Omit<ReminderListQuery, "viewableChannelIds">): {
+    conditions: string[];
+    params: string[];
+} {
+    const conditions = ["guildId = ?"];
+    const params = [query.guildId];
+    if (query.channelId) {
+        conditions.push("channelId = ?");
+        params.push(query.channelId);
+    }
+    if (query.createdBy) {
+        conditions.push("createdBy = ?");
+        params.push(query.createdBy);
+    }
+    return { conditions, params };
+}
+
+/** 閲覧者が見られるものだけに絞る WHERE 句と引数を作る */
+function visibleListWhere(query: ReminderListQuery): {
+    where: string;
+    params: string[];
+} {
+    const { conditions, params } = listFilter(query);
+    // チャンネルの数が変わっても SQL が変わらないよう、JSON の配列を1つの引数で渡す
+    conditions.push(
+        "(createdBy = ? OR channelId IN (SELECT value FROM json_each(?)))",
+    );
+    params.push(query.viewerId, JSON.stringify(query.viewableChannelIds));
+    return { where: `WHERE ${conditions.join(" AND ")}`, params };
 }
 
 /** フィルタ条件から WHERE 句と引数を作る */

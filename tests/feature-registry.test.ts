@@ -68,6 +68,18 @@ describe("機能の登録", () => {
         registry.registerFeature(
             featureWith({ handlers: [button("same"), modal("same")] }),
         );
-        expect(registry.resolveModalHandler("same:x")?.args).toBe("x");
+        expect(registry.resolveModalHandler("same:x:y")?.args).toEqual([
+            "x",
+            "y",
+        ]);
+    });
+
+    test("接頭辞が完全に一致するハンドラーだけを選ぶ", () => {
+        const registry = new Registry();
+        registry.registerFeature(
+            featureWith({ handlers: [button("remind_edit")] }),
+        );
+        expect(registry.resolveButtonHandler("remind_edit:1")).not.toBeNull();
+        expect(registry.resolveButtonHandler("remind_edit_x:1")).toBeNull();
     });
 });
