@@ -4,6 +4,7 @@
  * 重み付け抽選で運勢を表示。大吉・大凶は出にくい設定。
  */
 
+import { formatDateTime } from "@lib/format-date";
 import {
     type ChatInputCommandInteraction,
     EmbedBuilder,
@@ -47,7 +48,7 @@ const data = new SlashCommandBuilder()
 
 async function execute(interaction: ChatInputCommandInteraction) {
     const fortune = drawFortune();
-    const today = new Date().toLocaleDateString("ja-JP", {
+    const today = formatDateTime(new Date(), {
         year: "numeric",
         month: "long",
         day: "numeric",

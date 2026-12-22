@@ -1,6 +1,7 @@
 /**
  * failures.ts - 操作を断った理由の表示
  */
+import type { DateTimeFailure } from "@lib/parser/date-parser";
 import { REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import type { RemindFailure } from "../types";
 
@@ -21,4 +22,16 @@ const FAILURE_MESSAGES: Record<RemindFailure, string> = {
 /** 操作を断った理由を、利用者に見せる文に変える */
 export function describeFailure(reason: RemindFailure): string {
     return FAILURE_MESSAGES[reason];
+}
+
+const DATE_TIME_FAILURE_MESSAGES: Record<DateTimeFailure, string> = {
+    syntax: `日時の形式を正しく入力してください。
+例: 2026/01/15 9:00, 明日 9:00, 1分後 など`,
+    out_of_range: "存在しない日時です。年、月、日と時刻を確認してください。",
+    past: "未来の日時を指定してください。",
+};
+
+/** 日時を受け付けない理由を、利用者に見せる文に変える */
+export function describeDateTimeFailure(reason: DateTimeFailure): string {
+    return DATE_TIME_FAILURE_MESSAGES[reason];
 }

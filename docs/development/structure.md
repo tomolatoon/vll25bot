@@ -47,7 +47,7 @@ SQLite データベースへのアクセスを管理します。
 ### `src/features/`
 Botの機能（Feature）ごとにディレクトリを分けて管理します。
 登録する機能は `src/features/index.ts` の `createFeatures` に並べたものだけで、フォルダは走査しません。
-詳細は [アーキテクチャルール](rules.md) を参照してください。
+詳細は [開発の規約](rules.md) を参照してください。
 
 ```
 src/features/
@@ -78,4 +78,5 @@ src/features/
 ### `src/lib/`
 特定の機能に依存しない、純粋なユーティリティ関数群です。
 - `logger.ts`: ロガー設定
-- `parser/`: 日時解析などのパーサーロジック
+- `parser/`: 日時の解析（文法は `EBNF.txt`）
+- `format-date.ts`: 日時を日本時間の文字列にする

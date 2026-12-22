@@ -1,4 +1,5 @@
 import type { Reminder } from "@db/types";
+import { formatDateTime } from "@lib/format-date";
 import { EmbedBuilder } from "discord.js";
 import {
     LIST_MESSAGE_PREVIEW_LENGTH,
@@ -17,28 +18,6 @@ import { truncateText } from "../utils/text";
  */
 function displayMessageOf(reminder: Reminder): string {
     return truncateText(reminder.message, REMINDER_MESSAGE_MAX_LENGTH);
-}
-
-/**
- * リマインダー登録完了のEmbedを生成
- */
-export function buildAddResponseEmbed(
-    reminder: Reminder,
-    remindAtDate: Date,
-): EmbedBuilder {
-    const embed = new EmbedBuilder()
-        .setColor(REMIND_COLOR_SUCCESS)
-        .setTitle("✅ リマインダーをセットしました！")
-        .setDescription(
-            `**${remindAtDate.toLocaleString("ja-JP")}** にリマインドします。\n` +
-                `ID: \`${reminder.id}\``,
-        )
-        .addFields({
-            name: "📝 メッセージ",
-            value: reminder.message,
-        });
-
-    return embed;
 }
 
 /**
@@ -90,7 +69,7 @@ ${displayMessageOf(reminder)}`)
         .addFields(
             {
                 name: "📅 日時",
-                value: remindAtDate.toLocaleString("ja-JP"),
+                value: formatDateTime(remindAtDate),
                 inline: true,
             },
             {
@@ -121,16 +100,6 @@ ${displayMessageOf(reminder)}`)
     }
 
     return embed;
-}
-
-/**
- * エラーEmbedを生成
- */
-export function buildErrorEmbed(message: string): EmbedBuilder {
-    return new EmbedBuilder()
-        .setColor(REMIND_COLOR_ERROR)
-        .setTitle("❌ エラー")
-        .setDescription(message);
 }
 
 /**

@@ -24,8 +24,7 @@ describe("ReminderRepository", () => {
         const repository = newRepository();
         const created = repository.create({ ...DATA, id: "r1" });
         expect(repository.findById("r1")).toEqual(created);
-        expect(repository.findAll({ guildId: "guild" })).toEqual([created]);
-        expect(repository.findAll({ guildId: "other" })).toEqual([]);
+        expect(repository.findAll()).toEqual([created]);
     });
 
     test("更新すると version が1つ増える", () => {

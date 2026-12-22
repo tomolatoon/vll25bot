@@ -1,6 +1,5 @@
 // ─── Embed カラー ───
 export const REMIND_COLOR_SUCCESS = 0x00ff00; // 緑
-export const REMIND_COLOR_WARN = 0xffff00; // 黄
 export const REMIND_COLOR_ERROR = 0xff0000; // 赤
 export const REMIND_COLOR_INFO = 0x0099ff; // 青
 

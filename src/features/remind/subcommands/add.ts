@@ -8,7 +8,10 @@ import {
 } from "discord.js";
 import { buildReminderButtons } from "../components/actions";
 import { buildReminderEmbed } from "../components/embeds";
-import { describeFailure } from "../components/failures";
+import {
+    describeDateTimeFailure,
+    describeFailure,
+} from "../components/failures";
 import { REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import type { RemindDeps, Subcommand } from "../types";
 import { actorOf } from "../utils/actor";
@@ -53,19 +56,10 @@ export function createAddSubcommand(deps: RemindDeps): Subcommand {
                 ) as TextChannel | null) ||
                 (interaction.channel as TextChannel);
 
-            const remindAt = parseFutureDateTime(datetimeStr);
-            if (!remindAt) {
+            const parsed = parseFutureDateTime(datetimeStr, new Date());
+            if (!parsed.ok) {
                 await interaction.reply({
-                    content:
-                        "❌ 日時の形式を正しく入力してください。\n例: 2026/01/15 9:00, 明日 9:00, 1分後 など",
-                    flags: MessageFlags.Ephemeral,
-                });
-                return;
-            }
-
-            if (remindAt <= new Date()) {
-                await interaction.reply({
-                    content: "❌ 未来の日時を指定してください。",
+                    content: `❌ ${describeDateTimeFailure(parsed.reason)}`,
                     flags: MessageFlags.Ephemeral,
                 });
                 return;
@@ -99,7 +93,7 @@ export function createAddSubcommand(deps: RemindDeps): Subcommand {
                 actor: actorOf(interaction),
                 channelId: targetChannel.id,
                 message,
-                remindAt: remindAt.getTime(),
+                remindAt: parsed.date.getTime(),
             });
             if (!result.ok) {
                 await interaction.editReply({

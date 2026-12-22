@@ -1,4 +1,6 @@
+import { formatDateTime } from "@lib/format-date";
 import { parseFutureDateTime } from "@lib/parser/date-parser";
+import { describeDateTimeFailure } from "../components/failures";
 import { CHANGE_MESSAGE_PREVIEW_LENGTH } from "../constants";
 import { truncateText } from "./text";
 
@@ -16,19 +18,10 @@ export function validateDateTimeInput(
         return { success: true, date: undefined };
     }
 
-    const parsedDate = parseFutureDateTime(datetimeStr);
-    if (!parsedDate) {
-        return {
-            success: false,
-            error: "日時の形式を正しく入力してください。\n例: 2026/01/15 9:00, 明日 9:00, 1分後 など",
-        };
-    }
-
-    if (parsedDate <= new Date()) {
-        return { success: false, error: "未来の日時を指定してください。" };
-    }
-
-    return { success: true, date: parsedDate };
+    const parsed = parseFutureDateTime(datetimeStr, new Date());
+    return parsed.ok
+        ? { success: true, date: parsed.date }
+        : { success: false, error: describeDateTimeFailure(parsed.reason) };
 }
 
 /**
@@ -51,7 +44,7 @@ export function buildChangesArray(updates: {
     }
 
     if (updates.remindAt) {
-        changes.push(`📅 日時: ${updates.remindAt.toLocaleString("ja-JP")}`);
+        changes.push(`📅 日時: ${formatDateTime(updates.remindAt)}`);
     }
 
     if (updates.channelId) {

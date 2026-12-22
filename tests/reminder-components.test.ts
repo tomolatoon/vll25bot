@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { Reminder } from "@db/types";
 import type { ModalBuilder } from "discord.js";
 import { buildSelectMenu } from "../src/features/remind/components/actions";
@@ -14,6 +14,7 @@ import { buildEditReminderModal } from "../src/features/remind/components/modals
 import type { ListState } from "../src/features/remind/utils/list";
 import { buildChangesArray } from "../src/features/remind/utils/validation";
 import { reminderOf } from "./helpers/reminder";
+import { restoreTimeZone, setTimeZone } from "./helpers/time-zone";
 
 const REMINDER = reminderOf({ id: "id" });
 
@@ -37,6 +38,24 @@ function messageInputOf(modal: ModalBuilder): TextInputJson {
 }
 
 describe("リマインダーの表示", () => {
+    afterEach(restoreTimeZone);
+
+    test("サーバーが UTC でも、詳細と一覧の選択肢の日時を日本時間で表示する", () => {
+        setTimeZone("UTC");
+        const reminder = reminderOf({
+            remindAt: Date.parse("2026-01-16T00:05:00+09:00"),
+        });
+        const state: ListState = { page: 0, order: "asc" };
+        for (const shown of [
+            buildReminderDetailEmbed(reminder),
+            buildSelectMenu([reminder], state),
+        ]) {
+            expect(JSON.stringify(shown.toJSON())).toContain(
+                "2026/1/16 0:05:00",
+            );
+        }
+    });
+
     test("2000文字の詳細を表示できる", () => {
         const message = "あ".repeat(2000);
         expect(

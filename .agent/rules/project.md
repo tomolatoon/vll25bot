@@ -23,13 +23,13 @@ src/
 ├── config/              # Environment variables (Zod validated)
 ├── core/                # Framework core (Client, Registry, Shutdown, Types)
 ├── db/                  # Data access layer (Client, Repositories)
-├── features/            # Feature domains (see structure.md for details)
+├── features/            # Feature domains (see docs/development/rules.md)
 │   └── [feature]/
 │       ├── commands/    #   Slash command definitions
 │       ├── handlers/    #   Interaction handlers
 │       ├── services/    #   Domain logic
 │       ├── components/  #   UI builders
 │       └── ...          #   index.ts, constants.ts, types.ts, subcommands/, utils/
-├── lib/                 # Shared utilities (logger, date parser)
+├── lib/                 # Shared utilities (logger, date parser, date format)
 └── index.ts             # Application entry point
 ```

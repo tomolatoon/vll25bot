@@ -13,7 +13,7 @@ Bot の機能追加や修正を行うためのガイドラインです。
 
 - **[アーキテクチャ (Structure)](development/structure.md)**
     - `src/` 以下のディレクトリ構成と役割
-- **[アーキテクチャルール (Rules)](development/rules.md)**
+- **[開発の規約 (Rules)](development/rules.md)**
     - Feature層、Core層、DB層の依存関係ルール
     - **必読**: import の制限事項について
 - **[データベース設計 (Database)](development/database.md)**
