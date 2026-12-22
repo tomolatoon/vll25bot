@@ -1,5 +1,6 @@
 import { buildCustomId } from "@core/custom-id";
 import type { Reminder } from "@db/types";
+import { formatDateTime } from "@lib/format-date";
 import {
     ActionRowBuilder,
     ButtonBuilder,
@@ -92,7 +93,7 @@ export function buildSelectMenu(
 ): ActionRowBuilder<StringSelectMenuBuilder> {
     const options = reminders.map((r, index) => {
         const date = new Date(r.remindAt);
-        const dateStr = date.toLocaleString("ja-JP");
+        const dateStr = formatDateTime(date);
         const msgPreview =
             r.message.length > SELECT_MESSAGE_PREVIEW_LENGTH
                 ? `${r.message.substring(0, SELECT_MESSAGE_PREVIEW_LENGTH)}...`

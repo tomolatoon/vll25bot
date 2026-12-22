@@ -1,12 +1,11 @@
 /**
- * date-parser.ts - 日時解析パーサ
+ * date-parser.ts - 日時の文字列の解析
  *
- * EBNFに基づいた日時文字列のパーサーを提供する。
- * 日本語と英語の両方の構文をサポートしている。
+ * 文字列を解析して「どの日の何時か」か「現在から何ミリ秒後か」を求め、そのあとで実際の日時を決める。
+ * 日付は常に日本時間で扱い、サーバーのタイムゾーンには依存しない。
  *
- * 文法定義は src/lib/parser/EBNF.txt を参照。
+ * 文法の定義は src/lib/parser/EBNF.txt を参照。
  */
-
 import {
     type Parser,
     cat,
@@ -20,675 +19,448 @@ import {
     str,
 } from "./combinator";
 
-// ============================================================================
-// 型定義とヘルパー
-// ============================================================================
+// ─── 日付の計算 ───
 
-/** 日時コンポーネント */
-export type DateTimeComponents = {
-    year: number | null;
-    month: number | null;
-    day: number | null;
-    hour: number | null;
-    minute: number | null;
-    second: number | null;
+/** 日本時間の年月日。month は1から始まる */
+interface CalendarDate {
+    year: number;
+    month: number;
+    day: number;
+}
+
+interface ClockTime {
+    hour: number;
+    minute: number;
+    second: number;
+}
+
+const SECOND_MS = 1000;
+const MINUTE_MS = 60 * SECOND_MS;
+const HOUR_MS = 60 * MINUTE_MS;
+/** 日本時間と UTC の差。夏時間はない */
+const JST_OFFSET_MS = 9 * HOUR_MS;
+const MONTHS_PER_YEAR = 12;
+const DAYS_PER_WEEK = 7;
+const MAX_HOUR = 23;
+const MAX_MINUTE = 59;
+const MAX_SECOND = 59;
+/** 指定できる最後の年 */
+const MAX_YEAR = 9999;
+/** 2月29日が次に来るまでの最長の年数（1896年と1904年の間のように、8年空くことがある） */
+const MAX_YEARS_TO_LEAP_DAY = 8;
+/** 31日が次に来るまでの最長の月数 */
+const MAX_MONTHS_TO_DAY = 2;
+
+const MIDNIGHT: ClockTime = { hour: 0, minute: 0, second: 0 };
+
+// 以下の計算では、日本時間の年月日を UTC の年月日とみなして Date に渡す
+
+function calendarDateOf(date: Date): CalendarDate {
+    return {
+        year: date.getUTCFullYear(),
+        month: date.getUTCMonth() + 1,
+        day: date.getUTCDate(),
+    };
+}
+
+function daysInMonth(year: number, month: number): number {
+    return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** 月曜日を0とする曜日の番号 */
+function weekdayOf({ year, month, day }: CalendarDate): number {
+    const sundayBased = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+    return (sundayBased + DAYS_PER_WEEK - 1) % DAYS_PER_WEEK;
+}
+
+/** 日付を n だけ進める。結果が範囲の外になることがあるので、使う前に isReal で確かめる */
+type Shift = (from: CalendarDate, n: number) => CalendarDate;
+
+const addDays: Shift = ({ year, month, day }, n) =>
+    calendarDateOf(new Date(Date.UTC(year, month - 1, day + n)));
+
+const addWeeks: Shift = (from, n) => addDays(from, n * DAYS_PER_WEEK);
+
+/** 該当する日がない月では、その月の末日にする */
+const addMonths: Shift = (from, n) => {
+    const months = from.year * MONTHS_PER_YEAR + (from.month - 1) + n;
+    const year = Math.floor(months / MONTHS_PER_YEAR);
+    const month = (months % MONTHS_PER_YEAR) + 1;
+    return { year, month, day: Math.min(from.day, daysInMonth(year, month)) };
 };
 
-/** 空の DateTimeComponents */
-const emptyComponents: DateTimeComponents = {
-    year: null,
-    month: null,
-    day: null,
-    hour: null,
-    minute: null,
-    second: null,
-} as const;
+const addYears: Shift = (from, n) => addMonths(from, n * MONTHS_PER_YEAR);
 
-/** DateTimeComponents を生成するヘルパー */
-const components = (
-    overrides: Partial<DateTimeComponents>,
-): DateTimeComponents => ({ ...emptyComponents, ...overrides });
+function isReal({ year, month, day }: CalendarDate): boolean {
+    return (
+        year <= MAX_YEAR &&
+        month >= 1 &&
+        month <= MONTHS_PER_YEAR &&
+        day >= 1 &&
+        day <= daysInMonth(year, month)
+    );
+}
 
-/** 2つの DateTimeComponents をマージ (後者の非null値で上書き) */
-const mergeComponents = (
-    a: DateTimeComponents,
-    b: DateTimeComponents,
-): DateTimeComponents => ({
-    year: b.year ?? a.year,
-    month: b.month ?? a.month,
-    day: b.day ?? a.day,
-    hour: b.hour ?? a.hour,
-    minute: b.minute ?? a.minute,
-    second: b.second ?? a.second,
-});
+function isValidTime({ hour, minute, second }: ClockTime): boolean {
+    return hour <= MAX_HOUR && minute <= MAX_MINUTE && second <= MAX_SECOND;
+}
 
-/** DateTimeComponents から Date を生成 (不足分は now から補完) */
-const componentsToDate = (c: DateTimeComponents, now: Date): Date =>
-    new Date(
-        c.year ?? now.getFullYear(),
-        (c.month ?? now.getMonth() + 1) - 1,
-        c.day ?? now.getDate(),
-        c.hour ?? 0,
-        c.minute ?? 0,
-        c.second ?? 0,
+function toDate(date: CalendarDate, time: ClockTime): Date {
+    return new Date(
+        Date.UTC(
+            date.year,
+            date.month - 1,
+            date.day,
+            time.hour,
+            time.minute,
+            time.second,
+        ) - JST_OFFSET_MS,
+    );
+}
+
+// ─── 解析の結果 ───
+
+/** 今日から、候補の日付を早い順に求める */
+type DateCandidates = (today: CalendarDate) => CalendarDate[];
+
+type Expression =
+    | { kind: "elapsed"; ms: number }
+    | { kind: "clock"; candidates: DateCandidates; time: ClockTime };
+
+const shiftBy =
+    (shift: Shift, n: number): DateCandidates =>
+    (today) => [shift(today, n)];
+
+/** 0 から max までの整数 */
+const upTo = (max: number): number[] =>
+    Array.from({ length: max + 1 }, (_, i) => i);
+
+// ─── 基本のパーサ ───
+
+/** 表の語のどれかに一致し、対応する値を返す。先に書いた語を優先する */
+const words = <T>(table: Record<string, T>): Parser<T> =>
+    or(
+        Object.entries(table).map(([word, value]) =>
+            map(str(word), () => value),
+        ),
     );
 
-/** Date から DateTimeComponents を生成 */
-const dateToComponents = (d: Date): DateTimeComponents => ({
-    year: d.getFullYear(),
-    month: d.getMonth() + 1,
-    day: d.getDate(),
-    hour: d.getHours(),
-    minute: d.getMinutes(),
-    second: d.getSeconds(),
-});
+const space = or([char(" "), char("　"), char("\t")]);
+const spaces = rep(space, 1);
+const optSpaces = rep(space);
+const dateSeparator = or([char("/"), char("-")]);
 
-// ============================================================================
-// オフセット計算ヘルパー
-// ============================================================================
+// ─── 時刻 ───
 
-/** Date に相対的な日数を加算した DateTimeComponents を生成 (日付のみ) */
-const offsetDays = (now: Date, days: number): DateTimeComponents => {
-    const d = new Date(now);
-    d.setDate(d.getDate() + days);
-    return components({
-        year: d.getFullYear(),
-        month: d.getMonth() + 1,
-        day: d.getDate(),
-    });
-};
+/** <ClockTime> */
+const clockTime: Parser<ClockTime> = or([
+    map(
+        cat([integer, char(":"), integer, char(":"), integer]),
+        ([hour, , minute, , second]) => ({ hour, minute, second }),
+    ),
+    map(cat([integer, char(":"), integer]), ([hour, , minute]) => ({
+        hour,
+        minute,
+        second: 0,
+    })),
+    map(
+        cat([integer, char("時"), integer, char("分")]),
+        ([hour, , minute]) => ({ hour, minute, second: 0 }),
+    ),
+    map(cat([integer, char("時")]), ([hour]) => ({
+        hour,
+        minute: 0,
+        second: 0,
+    })),
+]);
 
-/** Date に相対的な週数を加算した DateTimeComponents を生成 (日付のみ) */
-const offsetWeeks = (now: Date, weeks: number): DateTimeComponents =>
-    offsetDays(now, weeks * 7);
+// ─── 経過時間 ───
 
-/** Date に相対的な月数を加算した DateTimeComponents を生成 (日付のみ) */
-const offsetMonths = (now: Date, months: number): DateTimeComponents => {
-    const d = new Date(now);
-    d.setMonth(d.getMonth() + months);
-    return components({
-        year: d.getFullYear(),
-        month: d.getMonth() + 1,
-        day: d.getDate(),
-    });
-};
-
-/** Date に相対的な年数を加算した DateTimeComponents を生成 (日付のみ) */
-const offsetYears = (now: Date, years: number): DateTimeComponents => {
-    const d = new Date(now);
-    d.setFullYear(d.getFullYear() + years);
-    return components({
-        year: d.getFullYear(),
-        month: d.getMonth() + 1,
-        day: d.getDate(),
-    });
-};
-
-// ============================================================================
-// 基本パーサ (Primitives)
-// ============================================================================
-
-/**
- * 日付区切り文字
- * <DateSep> ::= "/" | "-"
- */
-const dateSep: Parser<string> = or([char("/"), char("-")]);
-
-/** 空白 (1文字以上): " "+ */
-const sp: Parser<unknown> = rep(or([char(" "), char("　"), char("\t")]), 1);
-
-/** 空白 (0文字以上): " "* */
-const optSp: Parser<unknown> = rep(or([char(" "), char("　"), char("\t")]), 0);
-
-// ============================================================================
-// 時刻 (ClockTime)
-// <ClockTime> ::= <Integer> ":" <Integer> ":" <Integer>
-//               | <Integer> ":" <Integer>
-// ============================================================================
-
-/** 時:分:秒 形式: "HH:MM:SS" */
-const clockTimeHMS: Parser<DateTimeComponents> = map(
-    cat([integer, char(":"), integer, char(":"), integer]),
-    ([h, , m, , s]) => components({ hour: h, minute: m, second: s }),
-);
-
-/** 時:分 形式: "HH:MM" */
-const clockTimeHM: Parser<DateTimeComponents> = map(
-    cat([integer, char(":"), integer]),
-    ([h, , m]) => components({ hour: h, minute: m, second: 0 }),
-);
-
-/**
- * 時計時刻パーサ
- * <ClockTime> ::= <Integer> ":" <Integer> ":" <Integer>
- *               | <Integer> ":" <Integer>
- */
-const clockTime: Parser<DateTimeComponents> = or([clockTimeHMS, clockTimeHM]);
-
-// ============================================================================
-// 絶対日付 (AbsoluteDate)
-// <AbsoluteDate> ::= <FullDate> | <MonthDay> | <DayOnly>
-// ============================================================================
-
-/**
- * 年月日 (区切り文字形式): "YYYY/MM/DD" or "YYYY-MM-DD"
- */
-const fullDateSep: Parser<DateTimeComponents> = map(
-    cat([integer, dateSep, integer, dateSep, integer]),
-    ([y, , m, , d]) => components({ year: y, month: m, day: d }),
-);
-
-/**
- * 年月日 (日本語形式): "Y年M月D日"
- */
-const fullDateJp: Parser<DateTimeComponents> = map(
-    cat([integer, str("年"), integer, str("月"), integer, str("日")]),
-    ([y, , m, , d]) => components({ year: y, month: m, day: d }),
-);
-
-/**
- * 年月日パーサ
- * <FullDate> ::= <Integer> <DateSep> <Integer> <DateSep> <Integer>
- *              | <Integer> "年" <Integer> "月" <Integer> "日"
- */
-const fullDate: Parser<DateTimeComponents> = or([fullDateJp, fullDateSep]);
-
-/**
- * 月日 (区切り文字形式): "M/D" or "M-D"
- */
-const monthDaySep: Parser<DateTimeComponents> = map(
-    cat([integer, dateSep, integer]),
-    ([m, , d]) => components({ month: m, day: d }),
-);
-
-/**
- * 月日 (日本語形式): "M月D日"
- */
-const monthDayJp: Parser<DateTimeComponents> = map(
-    cat([integer, str("月"), integer, str("日")]),
-    ([m, , d]) => components({ month: m, day: d }),
-);
-
-/**
- * 月日パーサ
- * <MonthDay> ::= <Integer> <DateSep> <Integer>
- *              | <Integer> "月" <Integer> "日"
- */
-const monthDay: Parser<DateTimeComponents> = or([monthDayJp, monthDaySep]);
-
-/**
- * 日のみ (日本語形式): "D日"
- */
-const dayOnlyJp: Parser<DateTimeComponents> = map(
-    cat([integer, str("日")]),
-    ([d]) => components({ day: d }),
-);
-
-/**
- * 日のみ (数字のみ): "D"
- */
-const dayOnlyNum: Parser<DateTimeComponents> = map(integer, (d) =>
-    components({ day: d }),
-);
-
-/**
- * 日のみパーサ
- * <DayOnly> ::= <Integer> "日" | <Integer>
- */
-const dayOnly: Parser<DateTimeComponents> = or([dayOnlyJp, dayOnlyNum]);
-
-// ============================================================================
-// 日本語日付オフセット (JpDateOffset)
-// <JpDateOffset> ::= <Integer> <JpPeriodUnit> "後"
-//                  | <JpDateKeyword>
-//                  | <JpWeekday>
-// ============================================================================
-
-/** 日本語期間単位の型 */
-type JpPeriodUnit = "年" | "ヶ月" | "か月" | "カ月" | "週" | "日";
-
-/**
- * 日本語期間単位パーサ
- * <JpPeriodUnit> ::= "年" ("間")?
- *                  | ("ヶ月" | "か月" | "カ月") ("間")?
- *                  | "週" ("間")?
- *                  | "日" ("間")?
- */
-const jpPeriodUnit: Parser<JpPeriodUnit> = map(
-    cat([
-        or([
-            str("ヶ月"),
-            str("か月"),
-            str("カ月"),
-            str("年"),
-            str("週"),
-            str("日"),
+/** <TimeOffset> */
+const elapsedTime: Parser<Expression> = or([
+    map(
+        cat([
+            integer,
+            words({ 時間: HOUR_MS, 分: MINUTE_MS, 秒: SECOND_MS }),
+            opt(char("間")),
+            char("後"),
         ]),
-        opt(str("間")),
-    ]),
-    ([unit]) => unit as JpPeriodUnit,
-);
+        ([n, unit]) => ({ kind: "elapsed", ms: n * unit }),
+    ),
+    map(
+        cat([
+            integer,
+            optSpaces,
+            words({ hour: HOUR_MS, minute: MINUTE_MS, second: SECOND_MS }),
+            opt(char("s")),
+            optSpaces,
+            str("later"),
+        ]),
+        ([n, , unit]) => ({ kind: "elapsed", ms: n * unit }),
+    ),
+]);
 
-/**
- * 日本語 N単位後 形式のパーサ
- * <Integer> <JpPeriodUnit> "後"
- */
-const jpNumericOffset = (now: Date): Parser<DateTimeComponents> =>
-    map(cat([integer, jpPeriodUnit, str("後")]), ([n, unit]) => {
-        switch (unit) {
-            case "年":
-                return offsetYears(now, n);
-            case "ヶ月":
-            case "か月":
-            case "カ月":
-                return offsetMonths(now, n);
-            case "週":
-                return offsetWeeks(now, n);
-            case "日":
-                return offsetDays(now, n);
-        }
-    });
+// ─── 今日から数える日付 ───
 
-/**
- * 日本語日付キーワードパーサ
- * <JpDateKeyword> ::= "今年" | "来年" | "再来年"
- *                   | "今月" | "来月" | "再来月"
- *                   | "今週" | "来週" | "再来週"
- *                   | "今日" | "明日" | "明後日" | "明々後日"
- */
-const jpDateKeyword = (now: Date): Parser<DateTimeComponents> =>
-    or([
-        // 年
-        map(str("再来年"), () => offsetYears(now, 2)),
-        map(str("来年"), () => offsetYears(now, 1)),
-        map(str("今年"), () => offsetYears(now, 0)),
-        // 月
-        map(str("再来月"), () => offsetMonths(now, 2)),
-        map(str("来月"), () => offsetMonths(now, 1)),
-        map(str("今月"), () => offsetMonths(now, 0)),
-        // 週
-        map(str("再来週"), () => offsetWeeks(now, 2)),
-        map(str("来週"), () => offsetWeeks(now, 1)),
-        map(str("今週"), () => offsetWeeks(now, 0)),
-        // 日
-        map(str("明々後日"), () => offsetDays(now, 3)),
-        map(str("明後日"), () => offsetDays(now, 2)),
-        map(str("明日"), () => offsetDays(now, 1)),
-        map(str("今日"), () => offsetDays(now, 0)),
-    ]);
+/** "3日後"、"3 days later" */
+const numericOffset: Parser<DateCandidates> = or([
+    map(
+        cat([
+            integer,
+            words({
+                ヶ月: addMonths,
+                か月: addMonths,
+                カ月: addMonths,
+                年: addYears,
+                週: addWeeks,
+                日: addDays,
+            }),
+            opt(char("間")),
+            char("後"),
+        ]),
+        ([n, shift]) => shiftBy(shift, n),
+    ),
+    map(
+        cat([
+            integer,
+            optSpaces,
+            words({
+                year: addYears,
+                month: addMonths,
+                week: addWeeks,
+                day: addDays,
+            }),
+            opt(char("s")),
+            optSpaces,
+            str("later"),
+        ]),
+        ([n, , shift]) => shiftBy(shift, n),
+    ),
+]);
 
-/** 日本語曜日名から曜日番号 (0=日, 1=月, ..., 6=土) へのマッピング */
-const jpWeekdayMap: Record<string, number> = {
-    日: 0,
-    月: 1,
-    火: 2,
-    水: 3,
-    木: 4,
-    金: 5,
-    土: 6,
-};
+/** <JpDateKeyword>、<EnDateKeyword> */
+const dateKeyword: Parser<DateCandidates> = words({
+    再来年: shiftBy(addYears, 2),
+    来年: shiftBy(addYears, 1),
+    今年: shiftBy(addYears, 0),
+    再来月: shiftBy(addMonths, 2),
+    来月: shiftBy(addMonths, 1),
+    今月: shiftBy(addMonths, 0),
+    再来週: shiftBy(addWeeks, 2),
+    来週: shiftBy(addWeeks, 1),
+    今週: shiftBy(addWeeks, 0),
+    明々後日: shiftBy(addDays, 3),
+    明後日: shiftBy(addDays, 2),
+    明日: shiftBy(addDays, 1),
+    今日: shiftBy(addDays, 0),
+    "year after next": shiftBy(addYears, 2),
+    "next year": shiftBy(addYears, 1),
+    "this year": shiftBy(addYears, 0),
+    "month after next": shiftBy(addMonths, 2),
+    "next month": shiftBy(addMonths, 1),
+    "this month": shiftBy(addMonths, 0),
+    "week after next": shiftBy(addWeeks, 2),
+    "next week": shiftBy(addWeeks, 1),
+    "this week": shiftBy(addWeeks, 0),
+    "day after tomorrow": shiftBy(addDays, 2),
+    tomorrow: shiftBy(addDays, 1),
+    today: shiftBy(addDays, 0),
+});
 
-/**
- * 日本語曜日パーサ
- * <JpWeekday> ::= <JpWeekdayName> ("曜" | "曜日")?
- * <JpWeekdayName> ::= "月" | "火" | "水" | "木" | "金" | "土" | "日"
- */
-const jpWeekday = (now: Date): Parser<DateTimeComponents> => {
-    const weekdayNames = or([
-        str("日"),
-        str("月"),
-        str("火"),
-        str("水"),
-        str("木"),
-        str("金"),
-        str("土"),
-    ]);
-    const suffix = opt(or([str("曜日"), str("曜")]));
-
-    return map(cat([weekdayNames, suffix]), ([name]) => {
-        const targetDay = jpWeekdayMap[name];
-        // name は上の曜日名のいずれかなので、必ず対応する曜日がある
-        if (targetDay === undefined) {
-            throw new Error(`曜日の対応表に「${name}」がありません`);
-        }
-        const currentDay = now.getDay();
-        // 次の該当曜日までの日数 (同じ曜日なら7日後)
-        const daysUntil = (targetDay - currentDay + 7) % 7 || 7;
-        return offsetDays(now, daysUntil);
-    });
-};
-
-/**
- * 日本語日付オフセットパーサ
- * <JpDateOffset> ::= <Integer> <JpPeriodUnit> "後"
- *                  | <JpDateKeyword>
- *                  | <JpWeekday>
- */
-const jpDateOffset = (now: Date): Parser<DateTimeComponents> =>
-    or([jpNumericOffset(now), jpDateKeyword(now), jpWeekday(now)]);
-
-// ============================================================================
-// 英語日付オフセット (EnDateOffset)
-// <EnDateOffset> ::= <Integer> " "* <EnPeriodUnit> " "* "later"
-//                  | <EnDateKeyword>
-//                  | <EnWeekday>
-// ============================================================================
-
-/** 英語期間単位の型 */
-type EnPeriodUnit = "year" | "month" | "week" | "day";
-
-/**
- * 英語期間単位パーサ
- * <EnPeriodUnit> ::= ("year" | "month" | "week" | "day") ("s")?
- */
-const enPeriodUnit: Parser<EnPeriodUnit> = map(
+/** <JpWeekday>。値は月曜日を0とする番号 */
+const jpWeekday: Parser<number> = map(
     cat([
-        or([str("year"), str("month"), str("week"), str("day")]),
-        opt(str("s")),
+        words({ 月: 0, 火: 1, 水: 2, 木: 3, 金: 4, 土: 5, 日: 6 }),
+        opt(or([str("曜日"), str("曜")])),
     ]),
-    ([unit]) => unit as EnPeriodUnit,
+    ([weekday]) => weekday,
 );
 
-/**
- * 英語 N units later 形式のパーサ
- * <Integer> " "* <EnPeriodUnit> " "* "later"
- */
-const enNumericOffset = (now: Date): Parser<DateTimeComponents> =>
-    map(
-        cat([integer, optSp, enPeriodUnit, optSp, str("later")]),
-        ([n, , unit]) => {
-            switch (unit) {
-                case "year":
-                    return offsetYears(now, n);
-                case "month":
-                    return offsetMonths(now, n);
-                case "week":
-                    return offsetWeeks(now, n);
-                case "day":
-                    return offsetDays(now, n);
-            }
-        },
-    );
+/** <EnWeekday>。長い語が先に一致するように、省略形はあとに置く */
+const enWeekday: Parser<number> = words({
+    Monday: 0,
+    Tuesday: 1,
+    Wednesday: 2,
+    Thursday: 3,
+    Friday: 4,
+    Saturday: 5,
+    Sunday: 6,
+    Mon: 0,
+    Tue: 1,
+    Wed: 2,
+    Thu: 3,
+    Fri: 4,
+    Sat: 5,
+    Sun: 6,
+});
 
-/**
- * 英語日付キーワードパーサ
- * <EnDateKeyword> ::= "this year" | "next year" | "year after next"
- *                   | "this month" | "next month" | "month after next"
- *                   | "this week" | "next week" | "week after next"
- *                   | "today" | "tomorrow" | "day after tomorrow"
- */
-const enDateKeyword = (now: Date): Parser<DateTimeComponents> =>
+/** "来週月曜"。週は月曜日から始まる */
+const weekdayOfWeek: Parser<DateCandidates> = map(
+    cat([words({ 再来週: 2, 来週: 1, 今週: 0 }), jpWeekday]),
+    ([weeks, weekday]) =>
+        (today) => {
+            const monday = addDays(today, -weekdayOf(today));
+            return [addDays(addWeeks(monday, weeks), weekday)];
+        },
+);
+
+/** "月曜"、"Monday"。今日と同じ曜日なら7日後にする */
+const nextWeekday: Parser<DateCandidates> = map(
+    or([jpWeekday, enWeekday]),
+    (weekday) => (today) => {
+        const days =
+            (weekday - weekdayOf(today) + DAYS_PER_WEEK) % DAYS_PER_WEEK;
+        return [addDays(today, days || DAYS_PER_WEEK)];
+    },
+);
+
+/** <DateOffset> */
+const relativeDate: Parser<DateCandidates> = or([
+    numericOffset,
+    // "来週" だけに一致しないよう、dateKeyword より先に試す
+    weekdayOfWeek,
+    dateKeyword,
+    nextWeekday,
+]);
+
+// ─── 日付そのものの指定 ───
+
+/** <FullDate> */
+const fullDate: Parser<DateCandidates> = map(
     or([
-        // 年
-        map(str("year after next"), () => offsetYears(now, 2)),
-        map(str("next year"), () => offsetYears(now, 1)),
-        map(str("this year"), () => offsetYears(now, 0)),
-        // 月
-        map(str("month after next"), () => offsetMonths(now, 2)),
-        map(str("next month"), () => offsetMonths(now, 1)),
-        map(str("this month"), () => offsetMonths(now, 0)),
-        // 週
-        map(str("week after next"), () => offsetWeeks(now, 2)),
-        map(str("next week"), () => offsetWeeks(now, 1)),
-        map(str("this week"), () => offsetWeeks(now, 0)),
-        // 日
-        map(str("day after tomorrow"), () => offsetDays(now, 2)),
-        map(str("tomorrow"), () => offsetDays(now, 1)),
-        map(str("today"), () => offsetDays(now, 0)),
-    ]);
-
-/** 英語曜日名から曜日番号へのマッピング */
-const enWeekdayMap: Record<string, number> = {
-    Sun: 0,
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6,
-    Sunday: 0,
-    Monday: 1,
-    Tuesday: 2,
-    Wednesday: 3,
-    Thursday: 4,
-    Friday: 5,
-    Saturday: 6,
-};
-
-/**
- * 英語曜日パーサ
- * <EnWeekday> ::= <EnWeekdayFull> | <EnWeekdayShort>
- * <EnWeekdayFull> ::= "Monday" | "Tuesday" | "Wednesday" | "Thursday" | "Friday" | "Saturday" | "Sunday"
- * <EnWeekdayShort> ::= "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun"
- */
-const enWeekday = (now: Date): Parser<DateTimeComponents> => {
-    const weekdayNames = or([
-        // フルスペル (長い方を先にマッチ)
-        str("Wednesday"),
-        str("Thursday"),
-        str("Saturday"),
-        str("Sunday"),
-        str("Monday"),
-        str("Tuesday"),
-        str("Friday"),
-        // 短縮形
-        str("Sun"),
-        str("Mon"),
-        str("Tue"),
-        str("Wed"),
-        str("Thu"),
-        str("Fri"),
-        str("Sat"),
-    ]);
-
-    return map(weekdayNames, (name) => {
-        const targetDay = enWeekdayMap[name];
-        // name は上の曜日名のいずれかなので、必ず対応する曜日がある
-        if (targetDay === undefined) {
-            throw new Error(`曜日の対応表に「${name}」がありません`);
-        }
-        const currentDay = now.getDay();
-        const daysUntil = (targetDay - currentDay + 7) % 7 || 7;
-        return offsetDays(now, daysUntil);
-    });
-};
-
-/**
- * 英語日付オフセットパーサ
- * <EnDateOffset> ::= <Integer> " "* <EnPeriodUnit> " "* "later"
- *                  | <EnDateKeyword>
- *                  | <EnWeekday>
- */
-const enDateOffset = (now: Date): Parser<DateTimeComponents> =>
-    or([enNumericOffset(now), enDateKeyword(now), enWeekday(now)]);
-
-// ============================================================================
-// 日付オフセット (DateOffset) - 日英統合
-// <DateOffset> ::= <JpDateOffset> | <EnDateOffset>
-// ============================================================================
-
-/**
- * 日付オフセットパーサ
- * <DateOffset> ::= <JpDateOffset> | <EnDateOffset>
- */
-const dateOffset = (now: Date): Parser<DateTimeComponents> =>
-    or([jpDateOffset(now), enDateOffset(now)]);
-
-// ============================================================================
-// 日本語時刻オフセット (JpTimeOffset)
-// <JpTimeOffset> ::= <Integer> <JpDurationUnit> "後"
-// ============================================================================
-
-/** 日本語時間長単位の型 */
-type JpDurationUnit = "時間" | "分" | "秒";
-
-/**
- * 日本語時間長単位パーサ
- * <JpDurationUnit> ::= "時間" ("間")?
- *                    | "分" ("間")?
- *                    | "秒" ("間")?
- */
-const jpDurationUnit: Parser<JpDurationUnit> = map(
-    cat([or([str("時間"), str("分"), str("秒")]), opt(str("間"))]),
-    ([unit]) => unit as JpDurationUnit,
+        map(
+            cat([
+                integer,
+                char("年"),
+                integer,
+                char("月"),
+                integer,
+                char("日"),
+            ]),
+            ([year, , month, , day]) => ({ year, month, day }),
+        ),
+        map(
+            cat([integer, dateSeparator, integer, dateSeparator, integer]),
+            ([year, , month, , day]) => ({ year, month, day }),
+        ),
+    ]),
+    (date) => () => [date],
 );
 
-/**
- * 日本語時刻オフセットパーサ
- * <JpTimeOffset> ::= <Integer> <JpDurationUnit> "後"
- */
-const jpTimeOffset = (now: Date): Parser<DateTimeComponents> =>
-    map(cat([integer, jpDurationUnit, str("後")]), ([n, unit]) => {
-        const d = new Date(now);
-        switch (unit) {
-            case "時間":
-                d.setHours(d.getHours() + n);
-                break;
-            case "分":
-                d.setMinutes(d.getMinutes() + n);
-                break;
-            case "秒":
-                d.setSeconds(d.getSeconds() + n);
-                break;
-        }
-        return dateToComponents(d);
-    });
-
-// ============================================================================
-// 英語時刻オフセット (EnTimeOffset)
-// <EnTimeOffset> ::= <Integer> " "* <EnDurationUnit> " "* "later"
-// ============================================================================
-
-/** 英語時間長単位の型 */
-type EnDurationUnit = "hour" | "minute" | "second";
-
-/**
- * 英語時間長単位パーサ
- * <EnDurationUnit> ::= ("hour" | "minute" | "second") ("s")?
- */
-const enDurationUnit: Parser<EnDurationUnit> = map(
-    cat([or([str("hour"), str("minute"), str("second")]), opt(str("s"))]),
-    ([unit]) => unit as EnDurationUnit,
+/** <MonthDay>。過ぎていれば、その日のある次の年にする */
+const monthDay: Parser<DateCandidates> = map(
+    or([
+        map(
+            cat([integer, char("月"), integer, char("日")]),
+            ([month, , day]) => ({ month, day }),
+        ),
+        map(cat([integer, dateSeparator, integer]), ([month, , day]) => ({
+            month,
+            day,
+        })),
+    ]),
+    (monthAndDay) => (today) =>
+        upTo(MAX_YEARS_TO_LEAP_DAY).map((n) => ({
+            year: today.year + n,
+            ...monthAndDay,
+        })),
 );
 
-/**
- * 英語時刻オフセットパーサ
- * <EnTimeOffset> ::= <Integer> " "* <EnDurationUnit> " "* "later"
- */
-const enTimeOffset = (now: Date): Parser<DateTimeComponents> =>
-    map(
-        cat([integer, optSp, enDurationUnit, optSp, str("later")]),
-        ([n, , unit]) => {
-            const d = new Date(now);
-            switch (unit) {
-                case "hour":
-                    d.setHours(d.getHours() + n);
-                    break;
-                case "minute":
-                    d.setMinutes(d.getMinutes() + n);
-                    break;
-                case "second":
-                    d.setSeconds(d.getSeconds() + n);
-                    break;
-            }
-            return dateToComponents(d);
-        },
-    );
+/** <DayOnly>。過ぎていれば、その日のある次の月にする */
+const dayOnly: Parser<DateCandidates> = map(
+    cat([integer, opt(char("日"))]),
+    ([day]) =>
+        (today) =>
+            upTo(MAX_MONTHS_TO_DAY).map((n) => ({
+                ...addMonths(today, n),
+                day,
+            })),
+);
 
-// ============================================================================
-// 時刻オフセット (TimeOffset) - 日英統合
-// <TimeOffset> ::= <JpTimeOffset> | <EnTimeOffset>
-// ============================================================================
+/** <AbsoluteDate> */
+const absoluteDate = or([fullDate, monthDay, dayOnly]);
 
-/**
- * 時刻オフセットパーサ
- * <TimeOffset> ::= <JpTimeOffset> | <EnTimeOffset>
- */
-const timeOffset = (now: Date): Parser<DateTimeComponents> =>
-    or([jpTimeOffset(now), enTimeOffset(now)]);
+// ─── 日時 ───
 
-// ============================================================================
-// 日時複合パーサ
-// <Date> " "+ <ClockTime>
-// ============================================================================
+const todayOrTomorrow: DateCandidates = (today) => [today, addDays(today, 1)];
 
-/** 日付パーサと時刻パーサを空白で結合 */
-const dateWithTime = (
-    dateParser: Parser<DateTimeComponents>,
-): Parser<DateTimeComponents> =>
-    map(cat([dateParser, sp, clockTime]), ([d, , t]) => mergeComponents(d, t));
+/** 末尾まで一致したときだけ成功する */
+const whole = <T>(parser: Parser<T>): Parser<T> =>
+    map(cat([parser, eof]), ([data]) => data);
 
-// ============================================================================
-// 未来調整関数
-// ============================================================================
-
-type AdjustFn = (d: Date) => void;
-const noAdjust: AdjustFn | null = null;
-const adjustNextDay: AdjustFn = (d) => d.setDate(d.getDate() + 1);
-const adjustNextMonth: AdjustFn = (d) => d.setMonth(d.getMonth() + 1);
-const adjustNextYear: AdjustFn = (d) => d.setFullYear(d.getFullYear() + 1);
-
-// ============================================================================
-// メイン関数
-// ============================================================================
+/** <DateTime> */
+const dateTime: Parser<Expression> = or<Expression>([
+    whole(elapsedTime),
+    whole(
+        map(
+            cat([relativeDate, opt(cat([spaces, clockTime]))]),
+            ([candidates, time]) => ({
+                kind: "clock",
+                candidates,
+                time: time.status === "some" ? time.value[1] : MIDNIGHT,
+            }),
+        ),
+    ),
+    whole(
+        map(cat([absoluteDate, spaces, clockTime]), ([candidates, , time]) => ({
+            kind: "clock",
+            candidates,
+            time,
+        })),
+    ),
+    whole(
+        map(clockTime, (time) => ({
+            kind: "clock",
+            candidates: todayOrTomorrow,
+            time,
+        })),
+    ),
+]);
 
 /**
- * 日時文字列をパースし、未来の日時を返す。
- * そのまま解釈すると過去の時刻となってしまう場合、
- * 現在時刻を基準とした未来の時刻となるように調整が入る場合がある。
- *
- * 文法定義:
- * <DateTime> ::= <TimeOffset>
- *              | <Date> " "+ <ClockTime>
- *              | <Date>
- *
- * <Date> ::= <AbsoluteDate> | <DateOffset>
- * <AbsoluteDate> ::= <FullDate> | <MonthDay> | <DayOnly>
- * <DateOffset> ::= <JpDateOffset> | <EnDateOffset>
- * <TimeOffset> ::= <JpTimeOffset> | <EnTimeOffset>
- * <ClockTime> ::= <Integer> ":" <Integer> (":" <Integer>)?
- *
- * 詳細な文法定義は src/lib/parser/EBNF.txt を参照。
+ * 日時を受け付けない理由
+ * - syntax: 形式が違う
+ * - out_of_range: 存在しない日時か、指定できる範囲の外
+ * - past: 過去の日時
  */
-export function parseFutureDateTime(input: string): Date | null {
-    const now = new Date();
-    const chars = [...input.trim()];
+export type DateTimeFailure = "syntax" | "out_of_range" | "past";
 
-    // パーサと未来調整関数のペア配列
-    // 優先順位: 時刻オフセット > 日付オフセット > 日付オフセット+時刻 > 絶対日付+時刻 > 時刻のみ
-    const parsers: [Parser<DateTimeComponents>, AdjustFn | null][] = [
-        // 時刻オフセット (30分後, 2 hours later など)
-        [map(cat([timeOffset(now), eof]), ([c]) => c), noAdjust],
+export type DateTimeResult =
+    | { ok: true; date: Date }
+    | { ok: false; reason: DateTimeFailure };
 
-        // 日付オフセットのみ (明日, next week, Monday など)
-        [map(cat([dateOffset(now), eof]), ([c]) => c), noAdjust],
+const LAST_DATE = toDate(
+    { year: MAX_YEAR, month: MONTHS_PER_YEAR, day: 31 },
+    { hour: MAX_HOUR, minute: MAX_MINUTE, second: MAX_SECOND },
+);
 
-        // 日付オフセット + 時刻 (明日 12:00, Monday 10:00 など)
-        [map(cat([dateWithTime(dateOffset(now)), eof]), ([c]) => c), noAdjust],
-
-        // 絶対日付 + 時刻 (日のみ: 15日 10:00)
-        [map(cat([dateWithTime(dayOnly), eof]), ([c]) => c), adjustNextMonth],
-
-        // 絶対日付 + 時刻 (月日: 1/15 10:00, 1月15日 10:00)
-        [map(cat([dateWithTime(monthDay), eof]), ([c]) => c), adjustNextYear],
-
-        // 絶対日付 + 時刻 (年月日: 2026/1/15 10:00)
-        [map(cat([dateWithTime(fullDate), eof]), ([c]) => c), noAdjust],
-
-        // 時刻のみ (09:00)
-        [map(cat([clockTime, eof]), ([c]) => c), adjustNextDay],
-    ];
-
-    for (const [parser, adjust] of parsers) {
-        const result = parser(chars);
-        if (result.result === "success") {
-            const date = componentsToDate(result.data, now);
-            if (Number.isNaN(date.getTime())) continue;
-            // 過去の日時の場合、調整関数があれば未来に調整
-            if (adjust && date <= now) adjust(date);
-            return date;
-        }
+/** 候補の中から、存在する日時を早い順に求める */
+function resolve(expression: Expression, now: Date): Date[] {
+    if (expression.kind === "elapsed") {
+        const at = now.getTime() + expression.ms;
+        return at <= LAST_DATE.getTime() ? [new Date(at)] : [];
     }
+    const { candidates, time } = expression;
+    if (!isValidTime(time)) return [];
+    const today = calendarDateOf(new Date(now.getTime() + JST_OFFSET_MS));
+    return candidates(today)
+        .filter(isReal)
+        .map((date) => toDate(date, time));
+}
 
-    return null;
+/**
+ * 日時の文字列を日本時間として解釈し、now よりあとの日時を求める
+ *
+ * 年、月、日付を省略したときは、now よりあとで最も早い日時にする。
+ * @postcondition ok なら date は now よりあとである。サーバーのタイムゾーンには依存しない
+ */
+export function parseFutureDateTime(input: string, now: Date): DateTimeResult {
+    const parsed = dateTime([...input.trim()]);
+    if (parsed.result === "fail") return { ok: false, reason: "syntax" };
+
+    const dates = resolve(parsed.data, now);
+    if (dates.length === 0) return { ok: false, reason: "out_of_range" };
+
+    const date = dates.find((candidate) => candidate > now);
+    return date ? { ok: true, date } : { ok: false, reason: "past" };
 }

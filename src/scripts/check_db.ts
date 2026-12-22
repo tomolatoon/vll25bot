@@ -1,11 +1,12 @@
+import { env } from "@config/env";
+import { openDatabase } from "@db/client";
+import { ReminderRepository } from "@db/repositories/reminder-repository";
 /**
  * check_db.ts - DB に登録されているリマインダーを一覧表示する
  *
  * 実行: bun run src/scripts/check_db.ts
  */
-import { env } from "@config/env";
-import { openDatabase } from "@db/client";
-import { ReminderRepository } from "@db/repositories/reminder-repository";
+import { formatDateTime } from "@lib/format-date";
 import { logger } from "@lib/logger";
 
 /** 表示する ID の文字数 */
@@ -22,7 +23,7 @@ try {
         logger.info("(リマインダーはありません)");
     }
     for (const r of reminders) {
-        const date = new Date(r.remindAt).toLocaleString("ja-JP");
+        const date = formatDateTime(r.remindAt);
         logger.info(
             `[${date}] ID:${r.id.substring(0, ID_PREVIEW_LENGTH)}... Channel:${r.channelId} User:${r.createdBy}`,
         );

@@ -1,4 +1,5 @@
 import type { Reminder } from "@db/types";
+import { formatDateTime } from "@lib/format-date";
 import { EmbedBuilder } from "discord.js";
 import {
     LIST_MESSAGE_PREVIEW_LENGTH,
@@ -30,7 +31,7 @@ export function buildAddResponseEmbed(
         .setColor(REMIND_COLOR_SUCCESS)
         .setTitle("✅ リマインダーをセットしました！")
         .setDescription(
-            `**${remindAtDate.toLocaleString("ja-JP")}** にリマインドします。\n` +
+            `**${formatDateTime(remindAtDate)}** にリマインドします。\n` +
                 `ID: \`${reminder.id}\``,
         )
         .addFields({
@@ -90,7 +91,7 @@ ${displayMessageOf(reminder)}`)
         .addFields(
             {
                 name: "📅 日時",
-                value: remindAtDate.toLocaleString("ja-JP"),
+                value: formatDateTime(remindAtDate),
                 inline: true,
             },
             {

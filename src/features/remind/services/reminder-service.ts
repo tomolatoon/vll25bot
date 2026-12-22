@@ -1,9 +1,10 @@
-/**
- * reminder-service.ts - リマインダーの登録、編集、解除、参照
- */
 import { ConcurrencyError } from "@db/errors";
 import type { ReminderRepository } from "@db/repositories/reminder-repository";
 import type { Reminder, ReminderListQuery, SortOrder } from "@db/types";
+/**
+ * reminder-service.ts - リマインダーの登録、編集、解除、参照
+ */
+import { formatDateTime } from "@lib/format-date";
 import { logger } from "@lib/logger";
 import { REMINDERS_PER_PAGE, REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import type {
@@ -72,7 +73,7 @@ export class ReminderService {
             version: 0,
         });
         logger.info(
-            `⏰ リマインダー作成完了: ${reminder.id} @ ${new Date(remindAt).toLocaleString("ja-JP")}`,
+            `⏰ リマインダー作成完了: ${reminder.id} @ ${formatDateTime(remindAt)}`,
         );
         this.scheduler.wake();
         return succeed(reminder);
@@ -171,7 +172,7 @@ export class ReminderService {
         const updated = this.tryUpdate(id, changes);
         if (!updated.ok) return updated;
         logger.info(
-            `✏️ リマインダー更新: ${id} @ ${new Date(updated.value.remindAt).toLocaleString("ja-JP")}`,
+            `✏️ リマインダー更新: ${id} @ ${formatDateTime(updated.value.remindAt)}`,
         );
         this.scheduler.wake();
 

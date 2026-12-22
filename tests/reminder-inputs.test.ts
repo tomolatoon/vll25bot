@@ -216,3 +216,32 @@ describe("断る編集と解除", () => {
         expect(repository.findById("r1")?.message).toBe("本文");
     });
 });
+
+describe("受け付けない日時", () => {
+    const CASES = [
+        ["2/30 10:00", "存在しない日時です"],
+        ["2020/1/1 10:00", "未来の日時を指定してください"],
+        ["あとで", "日時の形式を正しく入力してください"],
+    ] as const;
+
+    test.each(CASES)("%s なら「%s」と伝える", async (datetime, expected) => {
+        const { repository, deps, command, modal, reply, editReply } = setup({
+            id: "r1",
+            message: "本文",
+            datetime,
+        });
+        const refusal = { content: expect.stringContaining(expected) };
+        repository.create(reminderOf());
+
+        await createAddSubcommand(deps).execute(command);
+        await createModifySubcommand(deps).execute(command);
+        expect(reply.mock.calls).toMatchObject([[refusal], [refusal]]);
+        await createEditModalHandler(deps).execute(
+            modal,
+            parseCustomId(modal.customId).args,
+        );
+        expect(editReply.mock.calls).toMatchObject([[refusal]]);
+        expect(repository.findAll()).toHaveLength(1);
+        expect(repository.findById("r1")?.version).toBe(0);
+    });
+});

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { env } from "@config/env";
+import { formatDateTime } from "@lib/format-date";
 
 /**
  * ログレベル定義
@@ -24,15 +25,14 @@ class Logger {
         this.cleanupOldLogs(logsDir);
 
         const now = new Date();
-        const timestamp = now
-            .toLocaleString("ja-JP", {
-                year: "numeric",
-                month: "2-digit",
-                day: "2-digit",
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit",
-            })
+        const timestamp = formatDateTime(now, {
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+        })
             .replace(/\//g, "-")
             .replace(/:/g, "-")
             .replace(/\s+/g, "_");
@@ -83,7 +83,7 @@ class Logger {
      */
     private getTimestamp(): string {
         const now = new Date();
-        return now.toLocaleString("ja-JP", {
+        return formatDateTime(now, {
             year: "numeric",
             month: "2-digit",
             day: "2-digit",
