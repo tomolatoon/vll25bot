@@ -1,5 +1,4 @@
 import type { ModalHandler } from "@core/types";
-import { logger } from "@lib/logger";
 import { MessageFlags, type ModalSubmitInteraction } from "discord.js";
 import { buildUpdateResponseEmbed } from "../components/embeds";
 import { describeFailure } from "../components/failures";
@@ -72,52 +71,43 @@ export function createEditModalHandler(deps: RemindDeps): ModalHandler {
                 return;
             }
 
-            try {
-                // 更新
-                const result = await reminderService.edit(
-                    actor,
-                    reminderId,
-                    {
-                        message: newMessage,
-                        remindAt: dateValidation.date?.getTime(),
-                    },
-                    Number.parseInt(version, 10),
-                );
+            // 更新
+            const result = await reminderService.edit(
+                actor,
+                reminderId,
+                {
+                    message: newMessage,
+                    remindAt: dateValidation.date?.getTime(),
+                },
+                Number.parseInt(version, 10),
+            );
 
-                if (!result.ok) {
-                    await interaction.editReply({
-                        content: `❌ ${describeFailure(result.reason)}`,
-                    });
-                    return;
-                }
-
-                // 変更内容のリスト作成
-                const changes = buildChangesArray({
-                    message:
-                        original.message !== newMessage
-                            ? newMessage
-                            : undefined,
-                    remindAt:
-                        original.remindAt !==
-                        (dateValidation.date?.getTime() ?? original.remindAt)
-                            ? dateValidation.date
-                            : undefined,
-                });
-
-                const responseEmbed = buildUpdateResponseEmbed(
-                    result.value,
-                    changes,
-                );
-
+            if (!result.ok) {
                 await interaction.editReply({
-                    embeds: [responseEmbed],
+                    content: `❌ ${describeFailure(result.reason)}`,
                 });
-            } catch (error) {
-                logger.error("❌ 編集モーダルの処理に失敗:", error);
-                await interaction.editReply({
-                    content: "❌ 予期しないエラーが発生しました。",
-                });
+                return;
             }
+
+            // 変更内容のリスト作成
+            const changes = buildChangesArray({
+                message:
+                    original.message !== newMessage ? newMessage : undefined,
+                remindAt:
+                    original.remindAt !==
+                    (dateValidation.date?.getTime() ?? original.remindAt)
+                        ? dateValidation.date
+                        : undefined,
+            });
+
+            const responseEmbed = buildUpdateResponseEmbed(
+                result.value,
+                changes,
+            );
+
+            await interaction.editReply({
+                embeds: [responseEmbed],
+            });
         },
     };
 }

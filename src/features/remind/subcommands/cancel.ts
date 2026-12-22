@@ -1,4 +1,3 @@
-import { logger } from "@lib/logger";
 import {
     type ChatInputCommandInteraction,
     MessageFlags,
@@ -29,29 +28,22 @@ export function createCancelSubcommand(deps: RemindDeps): Subcommand {
 
             await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-            try {
-                const result = await reminderService.cancel(
-                    actorOf(interaction),
-                    id,
-                );
+            const result = await reminderService.cancel(
+                actorOf(interaction),
+                id,
+            );
 
-                if (!result.ok) {
-                    await interaction.editReply({
-                        content: `❌ ${describeFailure(result.reason)}`,
-                    });
-                    return;
-                }
-
-                // 完了レスポンス
+            if (!result.ok) {
                 await interaction.editReply({
-                    embeds: [buildCancelSuccessEmbed(result.value)],
+                    content: `❌ ${describeFailure(result.reason)}`,
                 });
-            } catch (error) {
-                logger.error("❌ cancelコマンド実行エラー:", error);
-                await interaction.editReply({
-                    content: "❌ エラーが発生しました。",
-                });
+                return;
             }
+
+            // 完了レスポンス
+            await interaction.editReply({
+                embeds: [buildCancelSuccessEmbed(result.value)],
+            });
         },
     };
 }

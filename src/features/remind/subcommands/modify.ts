@@ -1,4 +1,3 @@
-import { logger } from "@lib/logger";
 import {
     ChannelType,
     type ChatInputCommandInteraction,
@@ -111,42 +110,35 @@ export function createModifySubcommand(deps: RemindDeps): Subcommand {
             // 5. 更新実行
             await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-            try {
-                const result = await reminderService.edit(actor, id, {
-                    message: newMessage,
-                    remindAt: dateValidation.date?.getTime(),
-                    channelId: newChannel?.id,
-                });
+            const result = await reminderService.edit(actor, id, {
+                message: newMessage,
+                remindAt: dateValidation.date?.getTime(),
+                channelId: newChannel?.id,
+            });
 
-                if (!result.ok) {
-                    await interaction.editReply({
-                        content: `❌ ${describeFailure(result.reason)}`,
-                    });
-                    return;
-                }
-
-                // 6. 変更内容生成
-                const changes = buildChangesArray({
-                    message: newMessage,
-                    remindAt: dateValidation.date,
-                    channelId: newChannel?.id,
-                });
-
-                // 7. 応答
-                const responseEmbed = buildUpdateResponseEmbed(
-                    result.value,
-                    changes,
-                );
-
+            if (!result.ok) {
                 await interaction.editReply({
-                    embeds: [responseEmbed],
+                    content: `❌ ${describeFailure(result.reason)}`,
                 });
-            } catch (error) {
-                logger.error("❌ modifyコマンド実行エラー:", error);
-                await interaction.editReply({
-                    content: "❌ エラーが発生しました。",
-                });
+                return;
             }
+
+            // 6. 変更内容生成
+            const changes = buildChangesArray({
+                message: newMessage,
+                remindAt: dateValidation.date,
+                channelId: newChannel?.id,
+            });
+
+            // 7. 応答
+            const responseEmbed = buildUpdateResponseEmbed(
+                result.value,
+                changes,
+            );
+
+            await interaction.editReply({
+                embeds: [responseEmbed],
+            });
         },
     };
 }
