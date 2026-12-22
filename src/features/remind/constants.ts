@@ -12,6 +12,10 @@ export const INITIAL_CHECK_DELAY_MS = 1000;
 /** スケジューリングバッファ (ms) */
 export const SCHEDULE_BUFFER_MS = 10 * 1000;
 
+// ─── 送信 ───
+/** nonce の最大文字数（Discord の上限） */
+export const NONCE_MAX_LENGTH = 25;
+
 // ─── UI 表示制限 ───
 /** 一覧表示のメッセージプレビュー文字数 */
 export const LIST_MESSAGE_PREVIEW_LENGTH = 50;

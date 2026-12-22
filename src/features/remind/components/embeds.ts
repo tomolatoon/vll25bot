@@ -3,11 +3,13 @@ import { EmbedBuilder } from "discord.js";
 import {
     LIST_MESSAGE_PREVIEW_LENGTH,
     NUMBER_EMOJIS,
+    REMINDER_MESSAGE_MAX_LENGTH,
     REMIND_COLOR_ERROR,
     REMIND_COLOR_INFO,
     REMIND_COLOR_SUCCESS,
 } from "../constants";
 import type { ListState } from "../utils/list";
+import { truncateText } from "../utils/text";
 
 /**
  * リマインダー登録完了のEmbedを生成
@@ -170,6 +172,41 @@ export function buildExecutedReminderEmbed(reminder: Reminder): EmbedBuilder {
                 name: "📢 チャンネル",
                 value: `<#${reminder.channelId}>`,
                 inline: true,
+            },
+        );
+}
+
+/**
+ * 送信に失敗したリマインダーのEmbedを生成
+ * @precondition reminder.status は failed である
+ */
+export function buildFailedReminderEmbed(reminder: Reminder): EmbedBuilder {
+    const unixTime = Math.floor(reminder.remindAt / 1000);
+
+    return new EmbedBuilder()
+        .setColor(REMIND_COLOR_ERROR)
+        .setTitle("⚠️ リマインダーを送信できませんでした")
+        .setDescription(
+            truncateText(reminder.message, REMINDER_MESSAGE_MAX_LENGTH),
+        )
+        .addFields(
+            {
+                name: "❌ 理由",
+                value: reminder.lastError ?? "不明なエラー",
+            },
+            {
+                name: "📅 日時",
+                value: `<t:${unixTime}:S>`,
+                inline: true,
+            },
+            {
+                name: "📢 チャンネル",
+                value: `<#${reminder.channelId}>`,
+                inline: true,
+            },
+            {
+                name: "🔁 もう一度送るには",
+                value: "「編集」から新しい日時を指定してください。",
             },
         );
 }
