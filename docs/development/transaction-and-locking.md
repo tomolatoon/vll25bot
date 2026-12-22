@@ -32,7 +32,7 @@ export class ReminderRepository {
      * @throws トランザクション内でエラーが発生した場合、ロールバックして例外をスロー
      */
     public transaction<T>(fn: () => T): T {
-        return this.repository.transaction(fn)();
+        return this.db.transaction(fn)();
     }
 }
 ```
