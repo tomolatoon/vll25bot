@@ -86,15 +86,6 @@ export const is: IsFunc = (f) => (input) => {
 // コンビネータ
 // ============================================================================
 
-/** not演算子: パーサの成功/失敗を反転 */
-type NotFunc = (p: Parser<unknown>) => Parser<null>;
-export const not: NotFunc = (p) => (input) => {
-    if (p(input).result === "success") {
-        return { result: "fail" };
-    }
-    return { result: "success", data: null, rest: input };
-};
-
 /** or演算子: 複数のパーサを順に試し、最初に成功したものを返す */
 type OrFunc = <T>(ps: Parser<T>[]) => Parser<T>;
 export const or: OrFunc = (ps) => (input) => {
@@ -183,18 +174,6 @@ export const opt: OptFunc = (p) => (input) => {
     };
 };
 
-/** 差分演算子: パーサpからパーサqを除外 */
-type DiffFunc = <T, U>(p: Parser<T>, q: Parser<U>) => Parser<T>;
-export const diff: DiffFunc = (p, q) => map(cat([not(q), p]), ([, r]) => r);
-
-/** リストパーサ: 区切り文字で区切られた要素のリスト (1個以上) */
-type ListFunc = <T>(p: Parser<T>, delimiter: Parser<unknown>) => Parser<T[]>;
-export const list: ListFunc = (p, delimiter) =>
-    map(cat([p, rep(cat([delimiter, p]))]), ([first, rest]) => [
-        first,
-        ...rest.map(([, r]) => r),
-    ]);
-
 // ============================================================================
 // よく使う文字パーサ
 // ============================================================================
@@ -208,60 +187,4 @@ export const digit: Parser<Digit> = is((c): c is Digit => /^\d$/.test(c));
 /** 整数値をパース */
 export const integer: Parser<number> = map(rep(digit, 1), (chars) =>
     Number.parseInt(chars.join("")),
-);
-
-/** 大文字アルファベット型 */
-export type UpperAlpha =
-    | "A"
-    | "B"
-    | "C"
-    | "D"
-    | "E"
-    | "F"
-    | "G"
-    | "H"
-    | "I"
-    | "J"
-    | "K"
-    | "L"
-    | "M"
-    | "N"
-    | "O"
-    | "P"
-    | "Q"
-    | "R"
-    | "S"
-    | "T"
-    | "U"
-    | "V"
-    | "W"
-    | "X"
-    | "Y"
-    | "Z";
-
-/** 小文字アルファベット型 */
-export type LowerAlpha = Lowercase<UpperAlpha>;
-
-/** アルファベット型 */
-export type Alphabet = UpperAlpha | LowerAlpha;
-
-/** 大文字アルファベット1文字をパース */
-export const upperAlpha: Parser<UpperAlpha> = is((c): c is UpperAlpha =>
-    /^[A-Z]$/.test(c),
-);
-
-/** 小文字アルファベット1文字をパース */
-export const lowerAlpha: Parser<LowerAlpha> = is((c): c is LowerAlpha =>
-    /^[a-z]$/.test(c),
-);
-
-/** アルファベット1文字をパース (大文字小文字問わず) */
-export const alpha: Parser<Alphabet> = is((c): c is Alphabet =>
-    /^[A-Za-z]$/.test(c),
-);
-
-/** 空白文字をパース */
-export const whitespace: Parser<null> = map(
-    rep(or([...[" ", "\t", "\n", "\r"]].map(char))),
-    () => null,
 );

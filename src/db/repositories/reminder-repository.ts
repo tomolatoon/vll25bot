@@ -1,7 +1,6 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { ConcurrencyError, DatabaseError } from "@db/errors";
 import type {
-    FilterOptions,
     Reminder,
     ReminderData,
     ReminderListQuery,
@@ -87,12 +86,11 @@ export class ReminderRepository {
     }
 
     /** @postcondition remindAt の昇順で返す */
-    findAll(filter: FilterOptions = {}): Reminder[] {
+    findAll(): Reminder[] {
         try {
-            const { where, params } = buildWhere(filter);
             return this.db
-                .query(`SELECT * FROM reminders ${where} ORDER BY remindAt ASC`)
-                .all(...params) as Reminder[];
+                .query("SELECT * FROM reminders ORDER BY remindAt ASC")
+                .all() as Reminder[];
         } catch (error) {
             logger.error("❌ リマインダー一覧の取得に失敗:", error);
             throw new DatabaseError(
@@ -306,20 +304,6 @@ export class ReminderRepository {
             throw new DatabaseError("リマインダーの削除に失敗しました", error);
         }
     }
-
-    /** フィルタ条件に一致するリマインダーを一括削除する */
-    deleteMany(filter: FilterOptions): void {
-        try {
-            const { where, params } = buildWhere(filter);
-            this.db.query(`DELETE FROM reminders ${where}`).run(...params);
-        } catch (error) {
-            logger.error("❌ リマインダーの一括削除に失敗:", error);
-            throw new DatabaseError(
-                "リマインダーの一括削除に失敗しました",
-                error,
-            );
-        }
-    }
 }
 
 /** 一覧の絞り込みの条件と引数を作る。閲覧できるかどうかは含めない */
@@ -352,33 +336,4 @@ function visibleListWhere(query: ReminderListQuery): {
     );
     params.push(query.viewerId, JSON.stringify(query.viewableChannelIds));
     return { where: `WHERE ${conditions.join(" AND ")}`, params };
-}
-
-/** フィルタ条件から WHERE 句と引数を作る */
-function buildWhere(filter: FilterOptions): {
-    where: string;
-    params: (string | number)[];
-} {
-    const conditions: string[] = [];
-    const params: (string | number)[] = [];
-    if (filter.channelId) {
-        conditions.push("channelId = ?");
-        params.push(filter.channelId);
-    }
-    if (filter.guildId) {
-        conditions.push("guildId = ?");
-        params.push(filter.guildId);
-    }
-    if (filter.minRemindAt) {
-        conditions.push("remindAt >= ?");
-        params.push(filter.minRemindAt);
-    }
-    if (filter.maxRemindAt) {
-        conditions.push("remindAt <= ?");
-        params.push(filter.maxRemindAt);
-    }
-    return {
-        where: conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "",
-        params,
-    };
 }

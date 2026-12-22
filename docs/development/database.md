@@ -89,13 +89,6 @@ export type ReminderData = Omit<
     "id" | "createdAt" | "status" | "attempts" | "nextAttemptAt" | "lastError"
 >;
 
-// リマインダー検索フィルター
-export interface FilterOptions {
-    channelId?: string;
-    guildId?: string;
-    minRemindAt?: number;
-    maxRemindAt?: number;
-}
 ```
 
 ## マイグレーション
@@ -180,8 +173,8 @@ class ReminderRepository {
     // IDでリマインダーを取得
     findById(id: string): Reminder | null
 
-    // フィルタ条件でリマインダーを検索
-    findAll(filter?: FilterOptions): Reminder[]
+    // すべてのリマインダーを日時の順に取得
+    findAll(): Reminder[]
 
     // 一覧の1ページ分と件数を取得（閲覧できるものだけ）
     findPage(query: ReminderListQuery, page: { order: SortOrder; limit: number; offset: number }): Reminder[]
@@ -195,9 +188,6 @@ class ReminderRepository {
 
     // リマインダーを削除
     delete(id: string): void
-
-    // フィルタ条件で一括削除
-    deleteMany(filter: FilterOptions): void
 }
 ```
 
@@ -219,11 +209,8 @@ const reminder = repository.create({
     guildId: "guild456",
 });
 
-// リマインダーを検索
-const reminders = repository.findAll({
-    guildId: "guild456",
-    minRemindAt: Date.now(),
-});
+// リマインダーを取得
+const reminders = repository.findAll();
 
 // リマインダーを更新
 repository.update(reminder.id, {
@@ -246,12 +233,6 @@ class DatabaseError extends Error
     - データベース操作の一般的なエラー
 
 // 専用エラークラス
-class NotFoundError extends DatabaseError
-    - レコードが見つからない場合
-
-class ValidationError extends DatabaseError
-    - バリデーションエラー
-
 class ConcurrencyError extends DatabaseError
     - 楽観的ロック競合エラー
 ```
@@ -269,7 +250,7 @@ class ConcurrencyError extends DatabaseError
 ### クエリ最適化
 
 - `update()` メソッドは更新後のオブジェクトを返すため、再取得のクエリが不要
-- フィルタ検索では WHERE 句でインデックスを活用
+- 一覧は件数と1ページ分だけを SQL で取得し、すべての行を読み込まない
 
 ### トランザクション
 

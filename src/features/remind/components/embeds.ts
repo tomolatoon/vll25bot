@@ -21,28 +21,6 @@ function displayMessageOf(reminder: Reminder): string {
 }
 
 /**
- * リマインダー登録完了のEmbedを生成
- */
-export function buildAddResponseEmbed(
-    reminder: Reminder,
-    remindAtDate: Date,
-): EmbedBuilder {
-    const embed = new EmbedBuilder()
-        .setColor(REMIND_COLOR_SUCCESS)
-        .setTitle("✅ リマインダーをセットしました！")
-        .setDescription(
-            `**${formatDateTime(remindAtDate)}** にリマインドします。\n` +
-                `ID: \`${reminder.id}\``,
-        )
-        .addFields({
-            name: "📝 メッセージ",
-            value: reminder.message,
-        });
-
-    return embed;
-}
-
-/**
  * リマインダー更新後の返信Embedを生成
  */
 export function buildUpdateResponseEmbed(
@@ -122,16 +100,6 @@ ${displayMessageOf(reminder)}`)
     }
 
     return embed;
-}
-
-/**
- * エラーEmbedを生成
- */
-export function buildErrorEmbed(message: string): EmbedBuilder {
-    return new EmbedBuilder()
-        .setColor(REMIND_COLOR_ERROR)
-        .setTitle("❌ エラー")
-        .setDescription(message);
 }
 
 /**

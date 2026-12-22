@@ -43,14 +43,6 @@ export type ReminderData = Omit<
     "id" | "createdAt" | "status" | "attempts" | "nextAttemptAt" | "lastError"
 >;
 
-/** リマインダー検索フィルター */
-export interface FilterOptions {
-    channelId?: string;
-    guildId?: string;
-    minRemindAt?: number;
-    maxRemindAt?: number;
-}
-
 export type SortOrder = "asc" | "desc";
 
 /** 一覧の条件。閲覧者が見られるものだけに絞る */
