@@ -1,10 +1,11 @@
 import type { ButtonHandler } from "@core/types";
 import { type ButtonInteraction, MessageFlags } from "discord.js";
+import { describeFailure } from "../components/failures";
 import { buildEditReminderModal } from "../components/modals";
 import { LIST_EDIT_PREFIX } from "../constants";
 import type { RemindDeps } from "../types";
+import { actorOf } from "../utils/actor";
 import { decodeState } from "../utils/list";
-import { validateReminderForUpdate } from "../utils/validation";
 
 export function createListEditHandler(deps: RemindDeps): ButtonHandler {
     const { reminderService } = deps;
@@ -12,7 +13,7 @@ export function createListEditHandler(deps: RemindDeps): ButtonHandler {
         idPrefix: LIST_EDIT_PREFIX,
         type: "BUTTON",
         async execute(interaction: ButtonInteraction) {
-            if (!interaction.guildId) return;
+            if (!interaction.inCachedGuild()) return;
 
             const { selectedId } = decodeState(
                 interaction.customId,
@@ -20,20 +21,18 @@ export function createListEditHandler(deps: RemindDeps): ButtonHandler {
                 interaction.user.id,
             );
             if (selectedId) {
-                const validation = await validateReminderForUpdate(
-                    reminderService,
+                const found = reminderService.getEditable(
+                    actorOf(interaction),
                     selectedId,
-                    interaction.user.id,
-                    interaction.guildId,
                 );
-                if (!validation.success) {
+                if (!found.ok) {
                     await interaction.reply({
-                        content: `❌ ${validation.error}`,
+                        content: `❌ ${describeFailure(found.reason)}`,
                         flags: MessageFlags.Ephemeral,
                     });
                     return;
                 }
-                const modal = buildEditReminderModal(validation.reminder);
+                const modal = buildEditReminderModal(found.value);
                 await interaction.showModal(modal);
             }
         },

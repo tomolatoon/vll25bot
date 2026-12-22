@@ -39,7 +39,7 @@ function setup(options: Record<string, string>) {
     const guild = fakeGuild({ id: "guild", channels: [channel] });
     const editReply = mock(async (_payload: unknown) => {});
     const interaction = {
-        customId: "remind_edit_modal:r1",
+        customId: "remind_edit_modal:r1:0",
         guildId: "guild",
         guild,
         channel,
@@ -101,4 +101,40 @@ describe("失敗したリマインダーを、日時を指定せずに編集す�
         expect(editReply.mock.calls).toEqual([[DATETIME_REQUIRED]]);
         expect(repository.findById("r1")?.message).toBe("本文");
     });
+});
+
+describe("編集モーダルの version", () => {
+    const INPUT = { message: "新しい本文", datetime: "10分後" };
+
+    test("開いた時点から変わっていなければ編集する", async () => {
+        const { repository, deps, modal } = setup(INPUT);
+        repository.create(reminderOf());
+        await createEditModalHandler(deps).execute(modal, "r1");
+        expect(repository.findById("r1")?.message).toBe("新しい本文");
+    });
+
+    test("開いている間に変わっていたら断る", async () => {
+        const { repository, deps, modal, editReply } = setup(INPUT);
+        repository.create(reminderOf());
+        repository.update("r1", { message: "先の編集" });
+        await createEditModalHandler(deps).execute(modal, "r1");
+        expect(editReply.mock.calls).toEqual([
+            [{ content: expect.stringContaining("別の画面で変更されました") }],
+        ]);
+        expect(repository.findById("r1")?.message).toBe("先の編集");
+    });
+
+    test.each(["remind_edit_modal:r1", "remind_edit_modal:r1:x"])(
+        "%s のように version がなければ、開き直すように返答する",
+        async (customId) => {
+            const { repository, deps, modal, editReply } = setup(INPUT);
+            Object.assign(modal, { customId });
+            repository.create(reminderOf());
+            await createEditModalHandler(deps).execute(modal, "r1");
+            expect(editReply.mock.calls).toEqual([
+                [{ content: expect.stringContaining("開き直してください") }],
+            ]);
+            expect(repository.findById("r1")?.message).toBe("本文");
+        },
+    );
 });

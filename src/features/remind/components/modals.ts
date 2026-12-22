@@ -13,11 +13,14 @@ import { truncateText } from "../utils/text";
 
 /**
  * リマインダー編集用のモーダルを生成する
- * @postcondition 送信に失敗したリマインダーでは、もう一度送るために日時を必須にする
+ * @postcondition customId に version を入れ、開いている間に変更されたことを送信時に検出できるようにする。
+ *   送信に失敗したリマインダーでは、もう一度送るために日時を必須にする
  */
 export function buildEditReminderModal(reminder: Reminder): ModalBuilder {
     const modal = new ModalBuilder()
-        .setCustomId(`${MODAL_ID_REMIND_EDIT}:${reminder.id}`)
+        .setCustomId(
+            `${MODAL_ID_REMIND_EDIT}:${reminder.id}:${reminder.version}`,
+        )
         .setTitle("リマインダー編集");
 
     // 上限を超える本文は、モーダルの初期値に設定できないため切り詰めて表示する

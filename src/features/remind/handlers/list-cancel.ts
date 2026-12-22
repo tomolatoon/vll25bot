@@ -1,10 +1,11 @@
 import type { ButtonHandler } from "@core/types";
 import { type ButtonInteraction, MessageFlags } from "discord.js";
+import { describeFailure } from "../components/failures";
 import { LIST_CANCEL_PREFIX } from "../constants";
 import { buildReminderListView } from "../services/renderer";
 import type { RemindDeps } from "../types";
+import { actorOf } from "../utils/actor";
 import { decodeState } from "../utils/list";
-import { describeFailure } from "../utils/validation";
 
 export function createListCancelHandler(deps: RemindDeps): ButtonHandler {
     const { reminderService } = deps;
@@ -24,11 +25,10 @@ export function createListCancelHandler(deps: RemindDeps): ButtonHandler {
 
             if (selectedId) {
                 const result = await reminderService.cancel(
+                    actorOf(interaction),
                     selectedId,
-                    interaction.user.id,
-                    interaction.guildId,
                 );
-                if (!result.success) {
+                if (!result.ok) {
                     await interaction.followUp({
                         content: `❌ ${describeFailure(result.reason)}`,
                         flags: MessageFlags.Ephemeral,

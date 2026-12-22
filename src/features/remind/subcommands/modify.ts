@@ -7,15 +7,12 @@ import {
     type TextChannel,
 } from "discord.js";
 import { buildUpdateResponseEmbed } from "../components/embeds";
+import { describeFailure } from "../components/failures";
 import { REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import type { RemindDeps, Subcommand } from "../types";
+import { actorOf } from "../utils/actor";
 import { validateDestination } from "../utils/destination";
-import {
-    buildChangesArray,
-    describeFailure,
-    validateDateTimeInput,
-    validateReminderForUpdate,
-} from "../utils/validation";
+import { buildChangesArray, validateDateTimeInput } from "../utils/validation";
 
 const data = new SlashCommandSubcommandBuilder()
     .setName("modify")
@@ -65,15 +62,11 @@ export function createModifySubcommand(deps: RemindDeps): Subcommand {
             if (!interaction.inCachedGuild()) return;
 
             // 1. リマインダー検証
-            const validation = await validateReminderForUpdate(
-                reminderService,
-                id,
-                interaction.user.id,
-                interaction.guildId,
-            );
-            if (!validation.success) {
+            const actor = actorOf(interaction);
+            const found = reminderService.getEditable(actor, id);
+            if (!found.ok) {
                 await interaction.reply({
-                    content: `❌ ${validation.error}`,
+                    content: `❌ ${describeFailure(found.reason)}`,
                     flags: MessageFlags.Ephemeral,
                 });
                 return;
@@ -103,8 +96,8 @@ export function createModifySubcommand(deps: RemindDeps): Subcommand {
                 const destination = await validateDestination({
                     guild: interaction.guild,
                     member: interaction.member,
-                    channelId: newChannel?.id ?? validation.reminder.channelId,
-                    message: newMessage ?? validation.reminder.message,
+                    channelId: newChannel?.id ?? found.value.channelId,
+                    message: newMessage ?? found.value.message,
                 });
                 if (!destination.success) {
                     await interaction.reply({
@@ -119,13 +112,13 @@ export function createModifySubcommand(deps: RemindDeps): Subcommand {
             await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
             try {
-                const result = await reminderService.update(id, {
+                const result = await reminderService.edit(actor, id, {
                     message: newMessage,
                     remindAt: dateValidation.date?.getTime(),
                     channelId: newChannel?.id,
                 });
 
-                if (!result.success) {
+                if (!result.ok) {
                     await interaction.editReply({
                         content: `❌ ${describeFailure(result.reason)}`,
                     });
@@ -141,7 +134,7 @@ export function createModifySubcommand(deps: RemindDeps): Subcommand {
 
                 // 7. 応答
                 const responseEmbed = buildUpdateResponseEmbed(
-                    result.reminder,
+                    result.value,
                     changes,
                 );
 

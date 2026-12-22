@@ -1,9 +1,10 @@
 import type { ButtonHandler } from "@core/types";
 import { type ButtonInteraction, MessageFlags } from "discord.js";
+import { describeFailure } from "../components/failures";
 import { buildEditReminderModal } from "../components/modals";
 import { BUTTON_ID_REMIND_EDIT } from "../constants";
 import type { RemindDeps } from "../types";
-import { validateReminderForUpdate } from "../utils/validation";
+import { actorOf } from "../utils/actor";
 
 export function createEditHandler(deps: RemindDeps): ButtonHandler {
     const { reminderService } = deps;
@@ -12,25 +13,21 @@ export function createEditHandler(deps: RemindDeps): ButtonHandler {
         type: "BUTTON",
         async execute(interaction: ButtonInteraction) {
             const [, reminderId] = interaction.customId.split(":");
-            if (!reminderId) return;
+            if (!reminderId || !interaction.inCachedGuild()) return;
 
-            // バリデーション（所有権確認など）
-            const validation = await validateReminderForUpdate(
-                reminderService,
+            const found = reminderService.getEditable(
+                actorOf(interaction),
                 reminderId,
-                interaction.user.id,
-                interaction.guildId ?? undefined,
             );
-
-            if (!validation.success) {
+            if (!found.ok) {
                 await interaction.reply({
-                    content: `❌ ${validation.error}`,
+                    content: `❌ ${describeFailure(found.reason)}`,
                     flags: MessageFlags.Ephemeral,
                 });
                 return;
             }
 
-            const modal = buildEditReminderModal(validation.reminder);
+            const modal = buildEditReminderModal(found.value);
             await interaction.showModal(modal);
         },
     };

@@ -2,9 +2,10 @@ import type { ButtonHandler } from "@core/types";
 import { type ButtonInteraction, MessageFlags } from "discord.js";
 import { buildCancelledButtons } from "../components/actions";
 import { buildCancelEmbed } from "../components/embeds";
+import { describeFailure } from "../components/failures";
 import { BUTTON_ID_REMIND_CANCEL } from "../constants";
 import type { RemindDeps } from "../types";
-import { describeFailure } from "../utils/validation";
+import { actorOf } from "../utils/actor";
 
 export function createCancelHandler(deps: RemindDeps): ButtonHandler {
     const { reminderService } = deps;
@@ -13,16 +14,15 @@ export function createCancelHandler(deps: RemindDeps): ButtonHandler {
         type: "BUTTON",
         async execute(interaction: ButtonInteraction) {
             const [, reminderId] = interaction.customId.split(":");
-            if (!reminderId) return;
+            if (!reminderId || !interaction.inCachedGuild()) return;
 
             // 登録メッセージの更新を待つ間に応答の期限が過ぎないよう、先に保留する
             await interaction.deferUpdate();
             const result = await reminderService.cancel(
+                actorOf(interaction),
                 reminderId,
-                interaction.user.id,
-                interaction.guildId ?? undefined,
             );
-            if (!result.success) {
+            if (!result.ok) {
                 await interaction.followUp({
                     content: `❌ ${describeFailure(result.reason)}`,
                     flags: MessageFlags.Ephemeral,
@@ -32,8 +32,8 @@ export function createCancelHandler(deps: RemindDeps): ButtonHandler {
 
             await interaction.editReply({
                 content: "",
-                embeds: [buildCancelEmbed(result.reminder)],
-                components: [buildCancelledButtons(result.reminder.id)],
+                embeds: [buildCancelEmbed(result.value)],
+                components: [buildCancelledButtons(result.value.id)],
             });
         },
     };

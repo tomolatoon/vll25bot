@@ -9,8 +9,10 @@ import {
 } from "discord.js";
 import { buildReminderButtons } from "../components/actions";
 import { buildReminderEmbed } from "../components/embeds";
+import { describeFailure } from "../components/failures";
 import { REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import type { RemindDeps, Subcommand } from "../types";
+import { actorOf } from "../utils/actor";
 import { validateDestination } from "../utils/destination";
 
 const data = new SlashCommandSubcommandBuilder()
@@ -99,20 +101,19 @@ export function createAddSubcommand(deps: RemindDeps): Subcommand {
 
                 await interaction.deferReply();
 
-                const reminder = await reminderService.create(
-                    targetChannel.id,
+                const result = reminderService.create({
+                    actor: actorOf(interaction),
+                    channelId: targetChannel.id,
                     message,
-                    remindAt,
-                    interaction.user.id,
-                    interaction.guildId,
-                );
-
-                if (!reminder) {
+                    remindAt: remindAt.getTime(),
+                });
+                if (!result.ok) {
                     await interaction.editReply({
-                        content: "❌ リマインダーの登録に失敗しました。",
+                        content: `❌ ${describeFailure(result.reason)}`,
                     });
                     return;
                 }
+                const reminder = result.value;
 
                 const row = buildReminderButtons(reminder.id);
 

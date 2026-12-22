@@ -7,6 +7,7 @@ import {
 import { buildReminderButtons } from "../components/actions";
 import { buildReminderDetailEmbed } from "../components/embeds";
 import type { RemindDeps, Subcommand } from "../types";
+import { actorOf } from "../utils/actor";
 import { checkReminderAccess } from "../utils/visibility";
 
 const data = new SlashCommandSubcommandBuilder()
@@ -25,13 +26,13 @@ export function createShowSubcommand(deps: RemindDeps): Subcommand {
                 const id = interaction.options.getString("id", true);
                 if (!interaction.inCachedGuild()) return;
 
-                const reminder = await reminderService.getReminderById(id);
+                const found = reminderService.get(actorOf(interaction), id);
 
                 // 閲覧できないものと別サーバーのものは、存在しないときと同じ文で断る
                 if (
-                    !reminder ||
+                    !found.ok ||
                     (await checkReminderAccess(
-                        reminder,
+                        found.value,
                         interaction.member,
                     )) !== "visible"
                 ) {
@@ -42,8 +43,8 @@ export function createShowSubcommand(deps: RemindDeps): Subcommand {
                     return;
                 }
 
-                const embed = buildReminderDetailEmbed(reminder);
-                const buttons = buildReminderButtons(reminder.id);
+                const embed = buildReminderDetailEmbed(found.value);
+                const buttons = buildReminderButtons(found.value.id);
 
                 await interaction.reply({
                     embeds: [embed],

@@ -1,29 +1,32 @@
 /**
  * reminder-service.ts - リマインダーの登録、編集、解除、参照
  */
+import { ConcurrencyError } from "@db/errors";
 import type { ReminderRepository } from "@db/repositories/reminder-repository";
-import type { Reminder, ReminderData } from "@db/types";
+import type { Reminder } from "@db/types";
 import { logger } from "@lib/logger";
 import { REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
-import type { Notifier } from "../types";
+import type {
+    Actor,
+    Notifier,
+    RemindFailure,
+    ReminderChanges,
+    Result,
+} from "../types";
 import type { ReminderScheduler } from "./scheduler";
 
-/** 操作を断った理由 */
-export type ReminderFailure =
-    | "not_found"
-    | "not_owner"
-    | "wrong_guild"
-    | "sending"
-    | "past_datetime"
-    | "datetime_required"
-    | "message_too_long";
+function succeed<T>(value: T): Result<T> {
+    return { ok: true, value };
+}
 
-export type ReminderResult =
-    | { success: true; reminder: Reminder }
-    | { success: false; reason: ReminderFailure };
+function refuse(reason: RemindFailure): { ok: false; reason: RemindFailure } {
+    return { ok: false, reason };
+}
 
 /**
  * リマインダーの操作
+ *
+ * 想定内の失敗は理由を持つ結果で返し、DB の障害など想定外の失敗は例外のまま上げる。
  *
  * 状態を確かめてから DB を更新するまでの間に await を挟まない。
  * 挟むと、その間にスケジューラが送信を始めることがあるため。
@@ -35,42 +38,44 @@ export class ReminderService {
         private readonly scheduler: Pick<ReminderScheduler, "wake">,
     ) {}
 
-    /** @postcondition 登録したリマインダーを返す。過去の日時か、登録に失敗したら null */
-    public async create(
-        channelId: string,
-        message: string,
-        remindAt: Date,
-        createdBy: string,
-        guildId: string,
-    ): Promise<Reminder | null> {
-        if (remindAt <= new Date()) return null;
-
-        try {
-            const reminder = this.repository.create({
-                channelId,
-                message,
-                remindAt: remindAt.getTime(),
-                createdBy,
-                guildId,
-                version: 0,
-            });
-            logger.info(
-                `⏰ リマインダー作成完了: ${reminder.id} @ ${remindAt.toLocaleString("ja-JP")}`,
-            );
-            this.scheduler.wake();
-            return reminder;
-        } catch (error) {
-            logger.error("❌ リマインダー作成失敗:", error);
-            return null;
+    /**
+     * 登録する
+     * @precondition 送信先の権限を確認済みである
+     * @postcondition 過去の日時か、上限を超える本文なら断る
+     */
+    create(input: {
+        actor: Actor;
+        channelId: string;
+        message: string;
+        remindAt: number;
+    }): Result<Reminder> {
+        const { actor, channelId, message, remindAt } = input;
+        if (remindAt <= Date.now()) return refuse("past_datetime");
+        if (message.length > REMINDER_MESSAGE_MAX_LENGTH) {
+            return refuse("message_too_long");
         }
+
+        const reminder = this.repository.create({
+            channelId,
+            message,
+            remindAt,
+            createdBy: actor.userId,
+            guildId: actor.guildId,
+            version: 0,
+        });
+        logger.info(
+            `⏰ リマインダー作成完了: ${reminder.id} @ ${new Date(remindAt).toLocaleString("ja-JP")}`,
+        );
+        this.scheduler.wake();
+        return succeed(reminder);
     }
 
     /**
      * 登録メッセージの場所を保存する
-     * @precondition reminder は create の戻り値である
+     * @precondition reminder は create で登録したものである
      * @postcondition 保存する前に送信が終わっていれば、登録メッセージをその結果の表示にする
      */
-    public async attachReply(
+    async attachReply(
         reminder: Reminder,
         replyMessageId: string,
         replyChannelId: string,
@@ -93,78 +98,101 @@ export class ReminderService {
     }
 
     /**
-     * 編集し、登録メッセージの表示を更新する
-     * @precondition 実行者が登録者であることと、送信先の権限を確認済みである
-     * @postcondition 送信中の場合、失敗したリマインダーに日時を指定しない場合、
-     *   更新後の本文が上限を超える場合は断り、何も変えない
+     * 1件を取得する
+     * @postcondition 送信先を閲覧できるかは確かめない。表示する側が確かめる
      */
-    public async update(
+    get(actor: Actor, id: string): Result<Reminder> {
+        const reminder = this.repository.findById(id);
+        if (!reminder) return refuse("not_found");
+        if (reminder.guildId !== actor.guildId) return refuse("wrong_guild");
+        return succeed(reminder);
+    }
+
+    /**
+     * 編集か解除の対象を取得する
+     * @postcondition 登録者本人が、同じサーバーで、送信中でないものを操作するときだけ成功する
+     */
+    getEditable(actor: Actor, id: string): Result<Reminder> {
+        const found = this.get(actor, id);
+        if (!found.ok) return found;
+        if (found.value.createdBy !== actor.userId) return refuse("not_owner");
+        if (found.value.status === "sending") return refuse("sending");
+        return found;
+    }
+
+    /**
+     * 編集し、登録メッセージの表示を更新する
+     * @param expectedVersion 編集画面を開いた時点の version。省略すると照合しない
+     * @precondition 本文か送信先を変えるなら、送信先の権限を確認済みである
+     * @postcondition 断ったときは何も変えない
+     */
+    async edit(
+        actor: Actor,
         id: string,
-        updates: Partial<ReminderData>,
-    ): Promise<ReminderResult> {
-        const existing = this.repository.findById(id);
-        if (!existing) return { success: false, reason: "not_found" };
-        if (existing.status === "sending") {
-            return { success: false, reason: "sending" };
+        changes: ReminderChanges,
+        expectedVersion?: number,
+    ): Promise<Result<Reminder>> {
+        const found = this.getEditable(actor, id);
+        if (!found.ok) return found;
+        const existing = found.value;
+
+        if (
+            expectedVersion !== undefined &&
+            existing.version !== expectedVersion
+        ) {
+            return refuse("conflict");
         }
-        if (updates.remindAt === undefined) {
+        if (changes.remindAt === undefined) {
             if (existing.status === "failed") {
-                return { success: false, reason: "datetime_required" };
+                return refuse("datetime_required");
             }
-        } else if (updates.remindAt <= Date.now()) {
-            return { success: false, reason: "past_datetime" };
+        } else if (changes.remindAt <= Date.now()) {
+            return refuse("past_datetime");
         }
         // 以前のバージョンで登録した長い本文は、日時だけを変えても必ず失敗する
-        const message = updates.message ?? existing.message;
+        const message = changes.message ?? existing.message;
         if (message.length > REMINDER_MESSAGE_MAX_LENGTH) {
-            return { success: false, reason: "message_too_long" };
+            return refuse("message_too_long");
         }
 
-        const updated = this.repository.update(id, updates);
-        if (!updated) return { success: false, reason: "not_found" };
+        const updated = this.tryUpdate(id, changes);
+        if (!updated.ok) return updated;
         logger.info(
-            `✏️ リマインダー更新: ${id} @ ${new Date(updated.remindAt).toLocaleString("ja-JP")}`,
+            `✏️ リマインダー更新: ${id} @ ${new Date(updated.value.remindAt).toLocaleString("ja-JP")}`,
         );
         this.scheduler.wake();
 
-        await this.notifier.showRegistered(updated);
-        return { success: true, reminder: updated };
+        await this.notifier.showRegistered(updated.value);
+        return updated;
     }
 
     /**
      * 解除し、登録メッセージの表示を更新する
-     * @postcondition 登録者以外、別のサーバー、送信中の場合は断り、何も変えない
+     * @postcondition 断ったときは何も変えない
      */
-    public async cancel(
-        id: string,
-        userId: string,
-        guildId?: string,
-    ): Promise<ReminderResult> {
-        const reminder = this.repository.findById(id);
-        if (!reminder) return { success: false, reason: "not_found" };
-        if (guildId && reminder.guildId !== guildId) {
-            return { success: false, reason: "wrong_guild" };
-        }
-        if (reminder.createdBy !== userId) {
-            return { success: false, reason: "not_owner" };
-        }
-        if (reminder.status === "sending") {
-            return { success: false, reason: "sending" };
-        }
+    async cancel(actor: Actor, id: string): Promise<Result<Reminder>> {
+        const found = this.getEditable(actor, id);
+        if (!found.ok) return found;
 
         this.repository.delete(id);
         logger.info(`🗑️ リマインダーを解除しました: ${id}`);
         this.scheduler.wake();
 
-        await this.notifier.showCancelled(reminder);
-        return { success: true, reminder };
+        await this.notifier.showCancelled(found.value);
+        return found;
     }
 
-    public async getReminderById(id: string): Promise<Reminder | null> {
-        return this.repository.findById(id);
-    }
-
-    public async getByGuild(guildId: string): Promise<Reminder[]> {
+    getByGuild(guildId: string): Reminder[] {
         return this.repository.findAll({ guildId });
+    }
+
+    private tryUpdate(id: string, changes: ReminderChanges): Result<Reminder> {
+        try {
+            const updated = this.repository.update(id, changes);
+            return updated ? succeed(updated) : refuse("not_found");
+        } catch (error) {
+            if (error instanceof ConcurrencyError) return refuse("conflict");
+            throw error;
+        }
     }
 }

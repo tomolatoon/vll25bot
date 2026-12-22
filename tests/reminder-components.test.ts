@@ -137,6 +137,11 @@ describe("古いバージョンで登録した長い本文の表示", () => {
     });
 });
 
+test("編集モーダルの customId に、開いた時点の version を入れる", () => {
+    const modal = buildEditReminderModal(reminderOf({ version: 3 }));
+    expect(modal.data.custom_id).toBe("remind_edit_modal:r1:3");
+});
+
 describe("編集モーダルの日時", () => {
     const datetimeInputOf = (reminder: Reminder) =>
         JSON.parse(JSON.stringify(buildEditReminderModal(reminder)))
