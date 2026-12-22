@@ -73,16 +73,15 @@ export function buildReminderDetailEmbed(reminder: Reminder): EmbedBuilder {
     const embed = new EmbedBuilder()
         .setColor(REMIND_COLOR_INFO)
         .setTitle("📋 リマインダー詳細")
-        .setDescription(`ID: \`${reminder.id}\``)
+        // 本文は最大2000文字になるため、上限1024文字の field ではなく description に置く
+        .setDescription(`ID: \`${reminder.id}\`
+
+${reminder.message}`)
         .addFields(
             {
                 name: "📅 日時",
                 value: remindAtDate.toLocaleString("ja-JP"),
                 inline: true,
-            },
-            {
-                name: "📝 メッセージ",
-                value: reminder.message,
             },
             {
                 name: "👤 作成者",

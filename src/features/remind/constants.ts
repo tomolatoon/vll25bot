@@ -17,6 +17,12 @@ export const SCHEDULE_BUFFER_MS = 10 * 1000;
 export const LIST_MESSAGE_PREVIEW_LENGTH = 50;
 /** セレクトメニューのメッセージプレビュー文字数 */
 export const SELECT_MESSAGE_PREVIEW_LENGTH = 20;
+/** 変更内容に表示するメッセージのプレビュー文字数 */
+export const CHANGE_MESSAGE_PREVIEW_LENGTH = 200;
+
+// ─── 入力の上限 ───
+/** リマインダーのメッセージの最大文字数（Discord のメッセージ本文の上限） */
+export const REMINDER_MESSAGE_MAX_LENGTH = 2000;
 
 // ─── アクション系 ID プレフィックス（`:` は連結子として分離） ───
 export const BUTTON_ID_REMIND_CANCEL = "remind_cancel" as const;

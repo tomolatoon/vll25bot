@@ -4,6 +4,7 @@ import { MessageFlags, type ModalSubmitInteraction } from "discord.js";
 import { buildUpdateResponseEmbed } from "../components/embeds";
 import { MODAL_ID_REMIND_EDIT } from "../constants";
 import { reminderService } from "../services/reminder-service";
+import { validateDestination } from "../utils/destination";
 import {
     buildChangesArray,
     validateDateTimeInput,
@@ -26,6 +27,7 @@ const editModalHandler: ModalHandler = {
         const ownerValidation = await validateReminderForUpdate(
             reminderId,
             interaction.user.id,
+            interaction.guildId ?? undefined,
         );
         if (!ownerValidation.success) {
             await interaction.editReply({
@@ -34,6 +36,28 @@ const editModalHandler: ModalHandler = {
             return;
         }
         const original = ownerValidation.reminder;
+
+        // 本文を変えるときは、現在の送信先で送れる内容かを確認する
+        if (newMessage !== original.message) {
+            if (!interaction.inCachedGuild()) {
+                await interaction.editReply({
+                    content: "❌ この操作はサーバー内でのみ使用できます。",
+                });
+                return;
+            }
+            const destination = await validateDestination({
+                guild: interaction.guild,
+                member: interaction.member,
+                channelId: original.channelId,
+                message: newMessage,
+            });
+            if (!destination.success) {
+                await interaction.editReply({
+                    content: `❌ ${destination.error}`,
+                });
+                return;
+            }
+        }
 
         // 日時検証
         const dateValidation = validateDateTimeInput(datetimeStr || undefined);

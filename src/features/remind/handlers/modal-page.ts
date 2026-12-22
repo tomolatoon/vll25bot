@@ -8,7 +8,7 @@ export const pageJumpModalHandler: ModalHandler = {
     idPrefix: LIST_PAGE_JUMP_PREFIX,
     type: "MODAL",
     async execute(interaction: ModalSubmitInteraction) {
-        if (!interaction.guildId) return;
+        if (!interaction.inCachedGuild()) return;
 
         const input = interaction.fields.getTextInputValue("page");
         const pageNum = Number.parseInt(input, 10);
@@ -34,7 +34,7 @@ export const pageJumpModalHandler: ModalHandler = {
 
         // 新しい状態でリストを再描画
         const { embed, components } = await buildReminderListView(
-            interaction.guildId,
+            interaction.member,
             state,
         );
 

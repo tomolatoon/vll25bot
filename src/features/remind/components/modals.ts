@@ -4,7 +4,11 @@ import {
     TextInputBuilder,
     TextInputStyle,
 } from "discord.js";
-import { MODAL_ID_REMIND_EDIT } from "../constants";
+import {
+    MODAL_ID_REMIND_EDIT,
+    REMINDER_MESSAGE_MAX_LENGTH,
+} from "../constants";
+import { truncateText } from "../utils/text";
 
 /**
  * リマインダー編集用のモーダルを生成する
@@ -17,11 +21,18 @@ export function buildEditReminderModal(
         .setCustomId(`${MODAL_ID_REMIND_EDIT}:${reminderId}`)
         .setTitle("リマインダー編集");
 
+    // 上限を超える本文は、モーダルの初期値に設定できないため切り詰めて表示する
+    const isTruncated = initialMessage.length > REMINDER_MESSAGE_MAX_LENGTH;
     const messageInput = new TextInputBuilder()
         .setCustomId("message")
-        .setLabel("メッセージ")
+        .setLabel(
+            isTruncated
+                ? `メッセージ（${REMINDER_MESSAGE_MAX_LENGTH}文字に切り詰めています）`
+                : "メッセージ",
+        )
         .setStyle(TextInputStyle.Paragraph)
-        .setValue(initialMessage)
+        .setMaxLength(REMINDER_MESSAGE_MAX_LENGTH)
+        .setValue(truncateText(initialMessage, REMINDER_MESSAGE_MAX_LENGTH))
         .setRequired(true);
 
     const datetimeInput = new TextInputBuilder()

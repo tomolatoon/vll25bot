@@ -9,7 +9,9 @@ import {
 } from "discord.js";
 import { buildReminderButtons } from "../components/actions";
 import { buildReminderEmbed } from "../components/embeds";
+import { REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import { reminderService } from "../services/reminder-service";
+import { validateDestination } from "../utils/destination";
 
 const data = new SlashCommandSubcommandBuilder()
     .setName("add")
@@ -18,6 +20,7 @@ const data = new SlashCommandSubcommandBuilder()
         option
             .setName("message")
             .setDescription("送信するメッセージ")
+            .setMaxLength(REMINDER_MESSAGE_MAX_LENGTH)
             .setRequired(true),
     )
     .addStringOption((option) =>
@@ -62,9 +65,23 @@ async function execute(interaction: ChatInputCommandInteraction) {
             return;
         }
 
-        if (!interaction.guildId) {
+        if (!interaction.inCachedGuild()) {
             await interaction.reply({
                 content: "❌ このコマンドはサーバー内でのみ使用できます。",
+                flags: MessageFlags.Ephemeral,
+            });
+            return;
+        }
+
+        const destination = await validateDestination({
+            guild: interaction.guild,
+            member: interaction.member,
+            channelId: targetChannel.id,
+            message,
+        });
+        if (!destination.success) {
+            await interaction.reply({
+                content: `❌ ${destination.error}`,
                 flags: MessageFlags.Ephemeral,
             });
             return;

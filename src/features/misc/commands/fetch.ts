@@ -1,40 +1,24 @@
 /**
- * fetch.ts - メッセージ内容を取得するコマンド
+ * fetch.ts - メッセージを転送するコマンド
+ *
+ * 実行者が閲覧できるメッセージだけを、実行したチャンネルに転送する。
  */
 
 import { logger } from "@utils/logger";
 import {
     type ChatInputCommandInteraction,
+    MessageFlags,
     type PartialGroupDMChannel,
     SlashCommandBuilder,
     type TextBasedChannel,
 } from "discord.js";
+import {
+    findReadableMessage,
+    parseMessageUrl,
+} from "../services/message-access";
 
-/**
- * メッセージURLを解析する
- * @param url - DiscordメッセージURL (https://discord.com/channels/{guild_id}/{channel_id}/{message_id})
- * @returns 解析結果 { guildId, channelId, messageId } または null
- */
-function parseMessageUrl(url: string): {
-    guildId: string;
-    channelId: string;
-    messageId: string;
-} | null {
-    // Discord メッセージURLの正規表現
-    const regex =
-        /^https?:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/channels\/(\d+|@me)\/(\d+)\/(\d+)$/;
-    const match = url.match(regex);
-
-    if (!match) {
-        return null;
-    }
-
-    return {
-        guildId: match[1],
-        channelId: match[2],
-        messageId: match[3],
-    };
-}
+/** 転送したメッセージに付ける、削除用のリアクション */
+const DELETE_REACTION_EMOJI = "🗑️";
 
 const data = new SlashCommandBuilder()
     .setName("fetch")
@@ -46,95 +30,60 @@ const data = new SlashCommandBuilder()
             .setRequired(true),
     );
 
+/**
+ * /fetch を実行する
+ * @postcondition 実行者が閲覧できるメッセージなら転送し、本人だけに見える応答を消す。
+ *   それ以外は理由を本人だけに返す
+ */
 async function execute(interaction: ChatInputCommandInteraction) {
-    // 応答を遅延（3秒以内に応答する必要があるため）
-    await interaction.deferReply();
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const messageUrl = interaction.options.getString("message_url", true);
-
-    // URLを解析
-    const parsed = parseMessageUrl(messageUrl);
-
-    if (!parsed) {
+    const location = parseMessageUrl(
+        interaction.options.getString("message_url", true),
+    );
+    if (!location) {
         await interaction.editReply({
-            content:
-                "❌ 無効なメッセージURLです。\n正しい形式: `https://discord.com/channels/{server_id}/{channel_id}/{message_id}`",
+            content: `❌ 無効なメッセージURLです。
+正しい形式: \`https://discord.com/channels/{server_id}/{channel_id}/{message_id}\``,
         });
         return;
     }
 
-    const { guildId, channelId, messageId } = parsed;
+    const targetChannel = interaction.channel;
+    if (!targetChannel?.isTextBased() || targetChannel.isDMBased()) {
+        await interaction.editReply({
+            content: "❌ このチャンネルには転送できません。",
+        });
+        return;
+    }
 
     try {
-        // クライアントからギルドを取得
-        const guild = await interaction.client.guilds.fetch(guildId);
-
-        if (!guild) {
-            await interaction.editReply({
-                content: "❌ サーバーが見つかりませんでした。",
-            });
-            return;
-        }
-
-        // チャンネルを取得
-        const channel = await guild.channels.fetch(channelId);
-
-        if (!channel?.isTextBased()) {
-            await interaction.editReply({
-                content:
-                    "❌ チャンネルが見つからないか、テキストチャンネルではありません。",
-            });
-            return;
-        }
-
-        // メッセージを取得
-        const message = await channel.messages.fetch(messageId);
-
+        const message = await findReadableMessage(
+            interaction.client,
+            location,
+            interaction.user.id,
+        );
         if (!message) {
             await interaction.editReply({
-                content: "❌ メッセージが見つかりませんでした。",
+                content:
+                    "❌ メッセージが見つからないか、閲覧する権限がありません。",
             });
             return;
         }
 
-        // 初回応答を削除
-        await interaction.deleteReply();
-
-        // チャンネルの存在確認
-        const targetChannel = interaction.channel;
-        if (!targetChannel || !targetChannel.isTextBased()) {
-            logger.error("interaction.channel が無効です");
-            return;
-        }
-
-        // PartialGroupDMChannel を除外（Guildコマンドなので発生しないが型安全のため）
-        if (targetChannel.isDMBased() && targetChannel.partial) {
-            logger.error("PartialGroupDMChannel はサポートされていません");
-            return;
-        }
-
-        // メッセージを転送（Discord 公式の転送機能と同じ見た目）
-        // Guildコマンドなので PartialGroupDMChannel は発生しないが、型安全のためアサーション
+        // DM のチャンネルは上で除外しているため、PartialGroupDMChannel にはならない
         const forwarded = await message.forward(
             targetChannel as Exclude<TextBasedChannel, PartialGroupDMChannel>,
         );
-
-        // 削除用リアクションを追加
-        await forwarded.react("🗑️");
+        await forwarded.react(DELETE_REACTION_EMOJI);
+        await interaction.deleteReply();
     } catch (error) {
-        logger.error("メッセージ取得エラー:", error);
-
-        // エラー時は editReply が使えない可能性があるため、チャンネルに直接送信
-        if (interaction.channel && "send" in interaction.channel) {
-            await interaction.channel
-                .send({
-                    content:
-                        "❌ メッセージの取得に失敗しました。\nBotに適切な権限があるか確認してください。",
-                })
-                .catch((sendError: unknown) => {
-                    logger.error("❌ エラーメッセージの送信に失敗:", sendError);
-                });
-        }
+        logger.error("❌ メッセージの転送に失敗:", error);
+        await interaction
+            .editReply({ content: "❌ メッセージの転送に失敗しました。" })
+            .catch((replyError: unknown) => {
+                logger.error("❌ エラーメッセージの送信に失敗:", replyError);
+            });
     }
 }
 

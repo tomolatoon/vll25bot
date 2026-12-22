@@ -7,6 +7,7 @@ import {
 import { buildReminderButtons } from "../components/actions";
 import { buildReminderDetailEmbed } from "../components/embeds";
 import { reminderService } from "../services/reminder-service";
+import { checkReminderAccess } from "../utils/visibility";
 
 const data = new SlashCommandSubcommandBuilder()
     .setName("show")
@@ -18,21 +19,18 @@ const data = new SlashCommandSubcommandBuilder()
 async function execute(interaction: ChatInputCommandInteraction) {
     try {
         const id = interaction.options.getString("id", true);
-        if (!interaction.guildId) return;
+        if (!interaction.inCachedGuild()) return;
 
         const reminder = await reminderService.getReminderById(id);
 
-        if (!reminder) {
+        // 閲覧できないものと別サーバーのものは、存在しないときと同じ文で断る
+        if (
+            !reminder ||
+            (await checkReminderAccess(reminder, interaction.member)) !==
+                "visible"
+        ) {
             await interaction.reply({
                 content: `❌ リマインダー \`${id}\` が見つかりません。`,
-                flags: MessageFlags.Ephemeral,
-            });
-            return;
-        }
-
-        if (reminder.guildId !== interaction.guildId) {
-            await interaction.reply({
-                content: "❌ 他のサーバーのリマインダーは表示できません。",
                 flags: MessageFlags.Ephemeral,
             });
             return;

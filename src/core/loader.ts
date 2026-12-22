@@ -12,6 +12,12 @@ import type {
 export class Loader {
     constructor(private registry: Registry) {}
 
+    /**
+     * 機能フォルダを走査し、setup、コマンド、ハンドラーを登録する
+     * @precondition featuresPath は機能ごとのフォルダを含むディレクトリである
+     * @postcondition すべてのモジュールを読み込めた場合だけ正常に終わる。
+     *   1つでも読み込みに失敗したら、その例外を投げる（一部だけ登録された状態で起動や deploy を続けない）
+     */
     public async loadFeatures(featuresPath: string) {
         const featureDirs = readdirSync(featuresPath).filter((file) =>
             statSync(join(featuresPath, file)).isDirectory(),
@@ -39,6 +45,7 @@ export class Loader {
                     `❌ セットアップの読み込みに失敗: ${setupPath}`,
                     error,
                 );
+                throw error;
             }
         }
 
@@ -108,6 +115,7 @@ export class Loader {
                     `❌ モジュールの読み込みに失敗: ${filePath}`,
                     error,
                 );
+                throw error;
             }
         }
     }

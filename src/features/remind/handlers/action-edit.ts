@@ -15,6 +15,7 @@ export const editHandler: ButtonHandler = {
         const validation = await validateReminderForUpdate(
             reminderId,
             interaction.user.id,
+            interaction.guildId ?? undefined,
         );
 
         if (!validation.success) {

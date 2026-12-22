@@ -38,7 +38,7 @@ const data = new SlashCommandSubcommandBuilder()
 
 async function execute(interaction: ChatInputCommandInteraction) {
     try {
-        if (!interaction.guildId) return;
+        if (!interaction.inCachedGuild()) return;
 
         const targetChannel = interaction.options.getChannel(
             "channel",
@@ -59,7 +59,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
         const { embed, components } = await buildReminderListView(
-            interaction.guildId,
+            interaction.member,
             state,
         );
 

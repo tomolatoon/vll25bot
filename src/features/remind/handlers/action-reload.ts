@@ -1,6 +1,6 @@
 import type { ButtonHandler } from "@core/types";
 import { logger } from "@utils/logger";
-import { type ButtonInteraction, EmbedBuilder } from "discord.js";
+import { type ButtonInteraction, EmbedBuilder, MessageFlags } from "discord.js";
 import { buildReminderButtons } from "../components/actions";
 import {
     buildReminderDetailEmbed,
@@ -8,6 +8,7 @@ import {
 } from "../components/embeds";
 import { BUTTON_ID_REMIND_RELOAD, REMIND_COLOR_INFO } from "../constants";
 import { reminderService } from "../services/reminder-service";
+import { checkReminderAccess } from "../utils/visibility";
 
 export const reloadHandler: ButtonHandler = {
     idPrefix: BUTTON_ID_REMIND_RELOAD,
@@ -32,6 +33,19 @@ export const reloadHandler: ButtonHandler = {
                         ),
                 ],
                 components: [],
+            });
+            return;
+        }
+
+        // 閲覧できない人が押しても、元のメッセージは書き換えずに本人だけへ知らせる
+        if (
+            !interaction.inCachedGuild() ||
+            (await checkReminderAccess(reminder, interaction.member)) !==
+                "visible"
+        ) {
+            await interaction.followUp({
+                content: "❌ このリマインダーを表示する権限がありません。",
+                flags: MessageFlags.Ephemeral,
             });
             return;
         }

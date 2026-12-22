@@ -10,7 +10,7 @@ export const listCancelHandler: ButtonHandler = {
     idPrefix: LIST_CANCEL_PREFIX,
     type: "BUTTON",
     async execute(interaction: ButtonInteraction) {
-        if (!interaction.guildId) return;
+        if (!interaction.inCachedGuild()) return;
 
         await interaction.deferUpdate();
 
@@ -42,7 +42,7 @@ export const listCancelHandler: ButtonHandler = {
 
         // リスト再描画 (選択解除)
         const { embed, components } = await buildReminderListView(
-            interaction.guildId,
+            interaction.member,
             state,
         );
 

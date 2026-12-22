@@ -24,6 +24,8 @@ export class CustomClient extends Client {
                 GatewayIntentBits.MessageContent,
             ],
             partials: [Partials.Message, Partials.Reaction, Partials.Channel],
+            // 入力をそのまま返す応答で @everyone やロールに通知が飛ばないよう、既定ではユーザーだけを許可する
+            allowedMentions: { parse: ["users"] },
         });
 
         this.registry = new Registry();
@@ -118,6 +120,19 @@ export class CustomClient extends Client {
                     };
                     try {
                         await interaction.reply(reply);
+                    } catch (replyError) {
+                        logger.error(
+                            "❌ エラーメッセージの送信にも失敗しました:",
+                            replyError,
+                        );
+                    }
+                } else if (interaction.isRepliable()) {
+                    // 応答を保留済み・送信済みのときは元のメッセージを書き換えず、本人だけに知らせる
+                    try {
+                        await interaction.followUp({
+                            content: "エラーが発生しました。",
+                            flags: MessageFlags.Ephemeral,
+                        });
                     } catch (replyError) {
                         logger.error(
                             "❌ エラーメッセージの送信にも失敗しました:",

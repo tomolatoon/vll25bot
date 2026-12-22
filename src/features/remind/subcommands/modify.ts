@@ -7,7 +7,9 @@ import {
     type TextChannel,
 } from "discord.js";
 import { buildUpdateResponseEmbed } from "../components/embeds";
+import { REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import { reminderService } from "../services/reminder-service";
+import { validateDestination } from "../utils/destination";
 import {
     buildChangesArray,
     validateDateTimeInput,
@@ -27,6 +29,7 @@ const data = new SlashCommandSubcommandBuilder()
         option
             .setName("message")
             .setDescription("新しいメッセージ")
+            .setMaxLength(REMINDER_MESSAGE_MAX_LENGTH)
             .setRequired(false),
     )
     .addStringOption((option) =>
@@ -51,7 +54,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
         (interaction.options.getChannel("channel") as TextChannel | null) ||
         undefined;
 
-    if (!interaction.guildId) return;
+    if (!interaction.inCachedGuild()) return;
 
     // 1. リマインダー検証
     const validation = await validateReminderForUpdate(
@@ -86,7 +89,24 @@ async function execute(interaction: ChatInputCommandInteraction) {
         return;
     }
 
-    // 4. 更新実行
+    // 4. 送信先と本文の確認（どちらかを変えるときだけ）
+    if (newMessage || newChannel) {
+        const destination = await validateDestination({
+            guild: interaction.guild,
+            member: interaction.member,
+            channelId: newChannel?.id ?? validation.reminder.channelId,
+            message: newMessage ?? validation.reminder.message,
+        });
+        if (!destination.success) {
+            await interaction.reply({
+                content: `❌ ${destination.error}`,
+                flags: MessageFlags.Ephemeral,
+            });
+            return;
+        }
+    }
+
+    // 5. 更新実行
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     try {

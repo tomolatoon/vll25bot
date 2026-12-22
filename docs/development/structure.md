@@ -52,7 +52,8 @@ src/features/
 │   ├── setup.ts          # イベントハンドラー登録
 │   └── types.ts          # 型定義
 └── remind/               # 大規模な機能 (リマインダー)
-    ├── commands/         # スラッシュコマンド (add, list, modify...)
+    ├── commands/         # スラッシュコマンド (remind)
+    ├── subcommands/      # remind のサブコマンド (add, list, modify...)。commands/ に置くと単独のコマンドとして登録されるため分けている
     ├── components/       # UIコンポーネント (Embed, Button, Modalビルダー)
     ├── handlers/         # インタラクションハンドラー (ボタン/モーダル操作)
     ├── services/         # ビジネスロジック
