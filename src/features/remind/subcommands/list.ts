@@ -1,4 +1,3 @@
-import { logger } from "@lib/logger";
 import {
     ChannelType,
     type ChatInputCommandInteraction,
@@ -42,50 +41,36 @@ export function createListSubcommand(deps: RemindDeps): Subcommand {
     return {
         data,
         async execute(interaction: ChatInputCommandInteraction) {
-            try {
-                if (!interaction.inCachedGuild()) return;
+            if (!interaction.inCachedGuild()) return;
 
-                const targetChannel = interaction.options.getChannel(
-                    "channel",
-                ) as TextChannel | null;
-                const targetUser = interaction.options.getUser("user");
-                const order =
-                    (interaction.options.getString(
-                        "order",
-                    ) as SortOrder | null) || "asc";
+            const targetChannel = interaction.options.getChannel(
+                "channel",
+            ) as TextChannel | null;
+            const targetUser = interaction.options.getUser("user");
+            const order =
+                (interaction.options.getString("order") as SortOrder | null) ||
+                "asc";
 
-                const state: ListState = {
-                    page: 0,
-                    order,
-                    channelId: targetChannel?.id,
-                    userId: targetUser?.id ?? interaction.user.id,
-                    guildId: interaction.guildId,
-                };
+            const state: ListState = {
+                page: 0,
+                order,
+                channelId: targetChannel?.id,
+                userId: targetUser?.id ?? interaction.user.id,
+                guildId: interaction.guildId,
+            };
 
-                await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-                const { embed, components } = await buildReminderListView(
-                    reminderService,
-                    interaction.member,
-                    state,
-                );
+            const { embed, components } = await buildReminderListView(
+                reminderService,
+                interaction.member,
+                state,
+            );
 
-                await interaction.editReply({
-                    embeds: [embed],
-                    components: components,
-                });
-            } catch (error) {
-                logger.error("❌ /remind list 実行エラー:", error);
-                const content = "❌ コマンドの実行中にエラーが発生しました。";
-                if (interaction.deferred || interaction.replied) {
-                    await interaction.editReply({ content });
-                } else {
-                    await interaction.reply({
-                        content,
-                        flags: MessageFlags.Ephemeral,
-                    });
-                }
-            }
+            await interaction.editReply({
+                embeds: [embed],
+                components: components,
+            });
         },
     };
 }

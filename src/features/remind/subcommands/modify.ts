@@ -1,4 +1,3 @@
-import { logger } from "@lib/logger";
 import {
     ChannelType,
     type ChatInputCommandInteraction,
@@ -7,15 +6,12 @@ import {
     type TextChannel,
 } from "discord.js";
 import { buildUpdateResponseEmbed } from "../components/embeds";
+import { describeFailure } from "../components/failures";
 import { REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import type { RemindDeps, Subcommand } from "../types";
+import { actorOf } from "../utils/actor";
 import { validateDestination } from "../utils/destination";
-import {
-    buildChangesArray,
-    describeFailure,
-    validateDateTimeInput,
-    validateReminderForUpdate,
-} from "../utils/validation";
+import { buildChangesArray, validateDateTimeInput } from "../utils/validation";
 
 const data = new SlashCommandSubcommandBuilder()
     .setName("modify")
@@ -65,15 +61,11 @@ export function createModifySubcommand(deps: RemindDeps): Subcommand {
             if (!interaction.inCachedGuild()) return;
 
             // 1. リマインダー検証
-            const validation = await validateReminderForUpdate(
-                reminderService,
-                id,
-                interaction.user.id,
-                interaction.guildId,
-            );
-            if (!validation.success) {
+            const actor = actorOf(interaction);
+            const found = reminderService.getEditable(actor, id);
+            if (!found.ok) {
                 await interaction.reply({
-                    content: `❌ ${validation.error}`,
+                    content: `❌ ${describeFailure(found.reason)}`,
                     flags: MessageFlags.Ephemeral,
                 });
                 return;
@@ -103,8 +95,8 @@ export function createModifySubcommand(deps: RemindDeps): Subcommand {
                 const destination = await validateDestination({
                     guild: interaction.guild,
                     member: interaction.member,
-                    channelId: newChannel?.id ?? validation.reminder.channelId,
-                    message: newMessage ?? validation.reminder.message,
+                    channelId: newChannel?.id ?? found.value.channelId,
+                    message: newMessage ?? found.value.message,
                 });
                 if (!destination.success) {
                     await interaction.reply({
@@ -118,42 +110,35 @@ export function createModifySubcommand(deps: RemindDeps): Subcommand {
             // 5. 更新実行
             await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-            try {
-                const result = await reminderService.update(id, {
-                    message: newMessage,
-                    remindAt: dateValidation.date?.getTime(),
-                    channelId: newChannel?.id,
-                });
+            const result = await reminderService.edit(actor, id, {
+                message: newMessage,
+                remindAt: dateValidation.date?.getTime(),
+                channelId: newChannel?.id,
+            });
 
-                if (!result.success) {
-                    await interaction.editReply({
-                        content: `❌ ${describeFailure(result.reason)}`,
-                    });
-                    return;
-                }
-
-                // 6. 変更内容生成
-                const changes = buildChangesArray({
-                    message: newMessage,
-                    remindAt: dateValidation.date,
-                    channelId: newChannel?.id,
-                });
-
-                // 7. 応答
-                const responseEmbed = buildUpdateResponseEmbed(
-                    result.reminder,
-                    changes,
-                );
-
+            if (!result.ok) {
                 await interaction.editReply({
-                    embeds: [responseEmbed],
+                    content: `❌ ${describeFailure(result.reason)}`,
                 });
-            } catch (error) {
-                logger.error("❌ modifyコマンド実行エラー:", error);
-                await interaction.editReply({
-                    content: "❌ エラーが発生しました。",
-                });
+                return;
             }
+
+            // 6. 変更内容生成
+            const changes = buildChangesArray({
+                message: newMessage,
+                remindAt: dateValidation.date,
+                channelId: newChannel?.id,
+            });
+
+            // 7. 応答
+            const responseEmbed = buildUpdateResponseEmbed(
+                result.value,
+                changes,
+            );
+
+            await interaction.editReply({
+                embeds: [responseEmbed],
+            });
         },
     };
 }

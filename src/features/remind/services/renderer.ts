@@ -30,7 +30,7 @@ export async function getListReminders(
     viewer: GuildMember,
     state: ListState,
 ): Promise<Reminder[]> {
-    const allReminders = await reminderService.getByGuild(viewer.guild.id);
+    const allReminders = reminderService.getByGuild(viewer.guild.id);
     return filterVisibleReminders(
         filterAndSortReminders(allReminders, state),
         viewer,

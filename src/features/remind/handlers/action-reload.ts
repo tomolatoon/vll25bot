@@ -6,8 +6,10 @@ import {
     buildCurrentReminderEmbed,
     buildReminderDetailEmbed,
 } from "../components/embeds";
+import { describeFailure } from "../components/failures";
 import { BUTTON_ID_REMIND_RELOAD, REMIND_COLOR_INFO } from "../constants";
 import type { RemindDeps } from "../types";
+import { actorOf } from "../utils/actor";
 import { checkReminderAccess } from "../utils/visibility";
 
 export function createReloadHandler(deps: RemindDeps): ButtonHandler {
@@ -16,14 +18,15 @@ export function createReloadHandler(deps: RemindDeps): ButtonHandler {
         idPrefix: BUTTON_ID_REMIND_RELOAD,
         type: "BUTTON",
         async execute(interaction: ButtonInteraction) {
-            await interaction.deferUpdate();
             const [, reminderId] = interaction.customId.split(":");
-            if (!reminderId) return;
-            const reminder = await reminderService.getReminderById(reminderId);
+            if (!reminderId || !interaction.inCachedGuild()) return;
 
-            if (!reminder) {
+            await interaction.deferUpdate();
+            const found = reminderService.get(actorOf(interaction), reminderId);
+
+            if (!found.ok && found.reason === "not_found") {
                 logger.debug(
-                    `リマインダーが見つかりません（解除済みの可能性）: ${reminderId}`,
+                    `リマインダーが見つかりません（送信済みか解除済みの可能性）: ${reminderId}`,
                 );
                 await interaction.editReply({
                     content: "",
@@ -31,7 +34,8 @@ export function createReloadHandler(deps: RemindDeps): ButtonHandler {
                         new EmbedBuilder()
                             .setColor(REMIND_COLOR_INFO)
                             .setDescription(
-                                `❓ リマインダー \`${reminderId}\` は既に解除済みです。`,
+                                `❓ ${describeFailure(found.reason)}
+ID: \`${reminderId}\``,
                             ),
                     ],
                     components: [],
@@ -41,8 +45,8 @@ export function createReloadHandler(deps: RemindDeps): ButtonHandler {
 
             // 閲覧できない人が押しても、元のメッセージは書き換えずに本人だけへ知らせる
             if (
-                !interaction.inCachedGuild() ||
-                (await checkReminderAccess(reminder, interaction.member)) !==
+                !found.ok ||
+                (await checkReminderAccess(found.value, interaction.member)) !==
                     "visible"
             ) {
                 await interaction.followUp({
@@ -52,6 +56,7 @@ export function createReloadHandler(deps: RemindDeps): ButtonHandler {
                 return;
             }
 
+            const reminder = found.value;
             const title = interaction.message.embeds[0]?.title;
             const isDetail = title?.includes("詳細");
 

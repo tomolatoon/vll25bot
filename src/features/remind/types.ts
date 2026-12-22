@@ -31,6 +31,31 @@ export interface Notifier {
     showCancelled(reminder: Reminder): Promise<void>;
 }
 
+/** 操作する人と、操作したサーバー */
+export type Actor = { userId: string; guildId: string };
+
+/** 操作を断った理由 */
+export type RemindFailure =
+    | "not_found"
+    | "not_owner"
+    | "wrong_guild"
+    | "sending"
+    /** 画面を開いたあとに、ほかの操作で変更された */
+    | "conflict"
+    | "past_datetime"
+    | "datetime_required"
+    | "message_too_long";
+
+/** 操作の結果。想定外の失敗は含めず、例外で知らせる */
+export type Result<T> =
+    | { ok: true; value: T }
+    | { ok: false; reason: RemindFailure };
+
+/** 編集で変える項目。省略した項目は変えない */
+export type ReminderChanges = Partial<
+    Pick<Reminder, "message" | "remindAt" | "channelId">
+>;
+
 /** remind のコマンドとハンドラーに渡す依存 */
 export interface RemindDeps {
     reminderService: ReminderService;

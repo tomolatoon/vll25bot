@@ -239,21 +239,9 @@ class ConcurrencyError extends DatabaseError
     - 楽観的ロック競合エラー
 ```
 
-### エラーの使用例
+### エラーの扱い
 
-```typescript
-try {
-    repository.update(id, updates);
-} catch (error) {
-    if (error instanceof ConcurrencyError) {
-        // 競合エラー: 他のユーザーが更新済み
-        console.log("データが更新されています。再読み込みしてください。");
-    } else if (error instanceof DatabaseError) {
-        // その他のデータベースエラー
-        console.error("データベースエラー:", error.message);
-    }
-}
-```
+`ReminderService.edit()` は `ConcurrencyError` を `conflict` という結果に変えます。それ以外のエラーは catch せずに上げてください。`src/core/client.ts` がログに記録し、操作した本人に知らせます。
 
 ## パフォーマンス最適化
 

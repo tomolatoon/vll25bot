@@ -4,11 +4,9 @@
  * 重み付け抽選で運勢を表示。大吉・大凶は出にくい設定。
  */
 
-import { logger } from "@lib/logger";
 import {
     type ChatInputCommandInteraction,
     EmbedBuilder,
-    MessageFlags,
     SlashCommandBuilder,
 } from "discord.js";
 import type { Fortune } from "../types";
@@ -48,36 +46,23 @@ const data = new SlashCommandBuilder()
     .setDescription("おみくじを引きます");
 
 async function execute(interaction: ChatInputCommandInteraction) {
-    try {
-        const fortune = drawFortune();
-        const today = new Date().toLocaleDateString("ja-JP", {
-            year: "numeric",
-            month: "long",
-            day: "numeric",
-        });
+    const fortune = drawFortune();
+    const today = new Date().toLocaleDateString("ja-JP", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+    });
 
-        const embed = new EmbedBuilder()
-            .setTitle(`${fortune.emoji} おみくじ ${fortune.emoji}`)
-            .setDescription(`# ${fortune.result}`)
-            .setColor(fortune.color)
-            .setFooter({
-                text: `${today}`,
-            })
-            .setTimestamp();
+    const embed = new EmbedBuilder()
+        .setTitle(`${fortune.emoji} おみくじ ${fortune.emoji}`)
+        .setDescription(`# ${fortune.result}`)
+        .setColor(fortune.color)
+        .setFooter({
+            text: `${today}`,
+        })
+        .setTimestamp();
 
-        await interaction.reply({ embeds: [embed] });
-    } catch (error) {
-        logger.error("❌ /omikuji 実行エラー:", error);
-        const content = "❌ コマンドの実行中にエラーが発生しました。";
-        if (interaction.deferred || interaction.replied) {
-            await interaction.editReply({ content });
-        } else {
-            await interaction.reply({
-                content,
-                flags: MessageFlags.Ephemeral,
-            });
-        }
-    }
+    await interaction.reply({ embeds: [embed] });
 }
 
 export default { data, execute };

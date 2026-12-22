@@ -2,10 +2,8 @@
  * kanwa.ts - 閑話休題コマンド
  */
 
-import { logger } from "@lib/logger";
 import {
     type ChatInputCommandInteraction,
-    MessageFlags,
     SlashCommandBuilder,
     type TextChannel,
 } from "discord.js";
@@ -44,40 +42,25 @@ const data = new SlashCommandBuilder()
     );
 
 async function execute(interaction: ChatInputCommandInteraction) {
-    try {
-        const useSpace = interaction.options.getInteger("space") ?? 0;
-        const reason = interaction.options.getString("reason");
-        const times = Math.min(
-            interaction.options.getInteger("times") ?? KANWA_TIMES_MIN,
-            KANWA_TIMES_MAX,
-        );
+    const useSpace = interaction.options.getInteger("space") ?? 0;
+    const reason = interaction.options.getString("reason");
+    const times = Math.min(
+        interaction.options.getInteger("times") ?? KANWA_TIMES_MIN,
+        KANWA_TIMES_MAX,
+    );
 
-        const spaces = "　".repeat(useSpace); // 全角スペース
-        const message = `# 閑${spaces}話${spaces}休${spaces}題${
-            reason ? `\n-# ${reason}` : ""
-        }`;
+    const spaces = "　".repeat(useSpace); // 全角スペース
+    const message = `# 閑${spaces}話${spaces}休${spaces}題${
+        reason ? `\n-# ${reason}` : ""
+    }`;
 
-        // コマンドの応答を遅延させて削除（痕跡を消す）
-        await interaction.deferReply();
-        await interaction.deleteReply();
+    // コマンドの応答を遅延させて削除（痕跡を消す）
+    await interaction.deferReply();
+    await interaction.deleteReply();
 
-        const channel = interaction.channel as TextChannel;
-        for (let i = 0; i < times; i++) {
-            await channel.send(message);
-        }
-    } catch (error) {
-        logger.error("❌ /kanwa 実行エラー:", error);
-        const content = "❌ コマンドの実行中にエラーが発生しました。";
-        if (interaction.deferred || interaction.replied) {
-            await interaction.editReply({ content }).catch((err: unknown) => {
-                logger.debug("❌ editReply に失敗（削除済みの可能性）:", err);
-            });
-        } else {
-            await interaction.reply({
-                content,
-                flags: MessageFlags.Ephemeral,
-            });
-        }
+    const channel = interaction.channel as TextChannel;
+    for (let i = 0; i < times; i++) {
+        await channel.send(message);
     }
 }
 

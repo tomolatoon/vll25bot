@@ -97,6 +97,17 @@ describe("更新ボタン", () => {
     });
 });
 
+describe("なくなったリマインダー", () => {
+    test("更新ボタンは、送信されたか解除されたことを表示する", async () => {
+        const { repository, deps, interaction, editReply } = setup(OWNER);
+        repository.delete("r1");
+        await createReloadHandler(deps).execute(interaction, "r1");
+        expect(JSON.stringify(editReply.mock.calls[0]?.[0])).toContain(
+            "すでに送信されたか、解除された可能性があります",
+        );
+    });
+});
+
 describe("登録解除ボタン", () => {
     test("登録メッセージの更新を待つ前に、応答を保留する", async () => {
         const { deps, notifier, interaction, editReply } = setup(OWNER);

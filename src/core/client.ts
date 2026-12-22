@@ -4,10 +4,55 @@ import { logger } from "@lib/logger";
 import {
     Client,
     GatewayIntentBits,
+    type Interaction,
     type InteractionReplyOptions,
     MessageFlags,
     Partials,
 } from "discord.js";
+
+const FAILURE_REPLY = {
+    content: "❌ エラーが発生しました。",
+    flags: MessageFlags.Ephemeral,
+} as const satisfies InteractionReplyOptions;
+
+/** ログに残す、操作の種類 */
+function describeInteraction(interaction: Interaction): string {
+    if (!("commandName" in interaction)) return interaction.customId;
+    const subcommand = interaction.isChatInputCommand()
+        ? interaction.options.getSubcommand(false)
+        : null;
+    return [`/${interaction.commandName}`, subcommand]
+        .filter(Boolean)
+        .join(" ");
+}
+
+/**
+ * 想定外の失敗を本人だけに知らせる
+ * @postcondition 応答済みの内容と、操作した画面のメッセージは書き換えない。「考え中」の表示は消す。
+ *   知らせることにも失敗したら、ログに残すだけで例外は投げない
+ */
+async function notifyFailure(interaction: Interaction): Promise<void> {
+    if (!interaction.isRepliable()) return;
+    try {
+        // deferReply の「考え中」が残っていると、followUp はそれを置き換えて公開の設定も引き継ぐ。
+        // deferUpdate では ephemeral が null のままなので、操作した画面は消さない
+        const mayBeThinking =
+            interaction.deferred &&
+            !interaction.replied &&
+            interaction.ephemeral !== null;
+        if (mayBeThinking) {
+            // すでに消えていれば失敗するが、知らせることを優先する
+            await interaction.deleteReply().catch(() => {});
+        }
+        if (interaction.replied || interaction.deferred) {
+            await interaction.followUp(FAILURE_REPLY);
+        } else {
+            await interaction.reply(FAILURE_REPLY);
+        }
+    } catch (error) {
+        logger.error("❌ エラーメッセージの送信にも失敗しました:", error);
+    }
+}
 
 export class CustomClient extends Client {
     public readonly registry: Registry;
@@ -127,39 +172,11 @@ export class CustomClient extends Client {
                     }
                 }
             } catch (error) {
-                logger.error("❌ インタラクション実行エラー:", error);
-
-                if (
-                    interaction.isRepliable() &&
-                    !interaction.replied &&
-                    !interaction.deferred
-                ) {
-                    const reply: InteractionReplyOptions = {
-                        content: "エラーが発生しました。",
-                        flags: MessageFlags.Ephemeral,
-                    };
-                    try {
-                        await interaction.reply(reply);
-                    } catch (replyError) {
-                        logger.error(
-                            "❌ エラーメッセージの送信にも失敗しました:",
-                            replyError,
-                        );
-                    }
-                } else if (interaction.isRepliable()) {
-                    // 応答を保留済み・送信済みのときは元のメッセージを書き換えず、本人だけに知らせる
-                    try {
-                        await interaction.followUp({
-                            content: "エラーが発生しました。",
-                            flags: MessageFlags.Ephemeral,
-                        });
-                    } catch (replyError) {
-                        logger.error(
-                            "❌ エラーメッセージの送信にも失敗しました:",
-                            replyError,
-                        );
-                    }
-                }
+                logger.error(
+                    `❌ インタラクション実行エラー (${describeInteraction(interaction)}):`,
+                    error,
+                );
+                await notifyFailure(interaction);
             }
         });
     }

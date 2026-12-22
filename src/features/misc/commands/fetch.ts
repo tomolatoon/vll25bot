@@ -4,7 +4,6 @@
  * 実行者が閲覧できるメッセージだけを、実行したチャンネルに転送する。
  */
 
-import { logger } from "@lib/logger";
 import {
     type ChatInputCommandInteraction,
     MessageFlags,
@@ -57,34 +56,25 @@ async function execute(interaction: ChatInputCommandInteraction) {
         return;
     }
 
-    try {
-        const message = await findReadableMessage(
-            interaction.client,
-            location,
-            interaction.user.id,
-        );
-        if (!message) {
-            await interaction.editReply({
-                content:
-                    "❌ メッセージが見つからないか、閲覧する権限がありません。",
-            });
-            return;
-        }
-
-        // DM のチャンネルは上で除外しているため、PartialGroupDMChannel にはならない
-        const forwarded = await message.forward(
-            targetChannel as Exclude<TextBasedChannel, PartialGroupDMChannel>,
-        );
-        await forwarded.react(DELETE_REACTION_EMOJI);
-        await interaction.deleteReply();
-    } catch (error) {
-        logger.error("❌ メッセージの転送に失敗:", error);
-        await interaction
-            .editReply({ content: "❌ メッセージの転送に失敗しました。" })
-            .catch((replyError: unknown) => {
-                logger.error("❌ エラーメッセージの送信に失敗:", replyError);
-            });
+    const message = await findReadableMessage(
+        interaction.client,
+        location,
+        interaction.user.id,
+    );
+    if (!message) {
+        await interaction.editReply({
+            content:
+                "❌ メッセージが見つからないか、閲覧する権限がありません。",
+        });
+        return;
     }
+
+    // DM のチャンネルは上で除外しているため、PartialGroupDMChannel にはならない
+    const forwarded = await message.forward(
+        targetChannel as Exclude<TextBasedChannel, PartialGroupDMChannel>,
+    );
+    await forwarded.react(DELETE_REACTION_EMOJI);
+    await interaction.deleteReply();
 }
 
 export default { data, execute };
