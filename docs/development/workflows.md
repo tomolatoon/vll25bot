@@ -49,9 +49,29 @@ bun test tests/date-parser.test.ts
 | `docs:` | ドキュメントの変更のみ |
 | `chore:` | 小さな変更（他のプレフィックスに該当しないもの） |
 
+## ブランチ
+
+| ブランチ | 用途 |
+| --- | --- |
+| `main` | リリース済みのコード。本番の Bot で使う |
+| `develop` | 次のリリースに入れる変更をまとめる |
+| `feat/...`、`fix/...`、`docs/...` など | 1つの変更。`develop` から作る |
+
+`main` と `develop` には直接 push できません。変更は Pull Request で入れ、作業用のブランチは `develop` に向けてください。
+
+## リリース
+
+1. `develop` に向けた Pull Request で、次の3つを新しいバージョンに合わせます。
+   - `docs/history.md` に変更の内容を加える
+   - `README.md` の「バージョン」を書き換える
+   - `package.json` の `version` を書き換える
+2. `develop` から `main` への Pull Request を `vX.Y.Z` という題で作り、CI が成功したらマージします。
+3. `main` のマージコミットに `vX.Y.Z` のタグを付け、同じ名前で GitHub のリリースを作ります。本文は `docs/history.md` の内容と同じにします。
+4. 本番の Bot を[運用ガイドの手順](../operation/service.md#更新)で更新します。
+
 ## CI
 
-Pull Request を作ると、GitHub Actions が次の3つを確かめます。手元でも事前に実行してください。
+Pull Request を作ったときと、`main` か `develop` が更新されたときに、GitHub Actions が次の3つを確かめます。手元でも事前に実行してください。
 
 ```bash
 bunx biome ci ./src ./tests

@@ -2,11 +2,17 @@
 
 ## 📚 ドキュメント構成
 
-### 1. [環境構築とデプロイ (Setup)](operation/setup.md)
-- 開発環境のセットアップ方法 (`bun install`)
-- `.env` の設定
-- Discord Developer Portal での Bot 作成手順
-- デプロイコマンド (`bun run deploy`)
+### 1. 環境構築と運用 (Operation)
+
+- **[セットアップガイド (Setup)](operation/setup.md)**
+    - Discord Developer Portal での Bot 作成手順
+    - 依存関係のインストール (`bun install`)
+    - `.env` の設定
+- **[コマンドの管理 (Command)](operation/command.md)**
+    - コマンドの登録 (`bun run deploy`) と削除 (`bun run clear`)
+- **[運用ガイド (Service)](operation/service.md)**
+    - 本番の Bot の起動、停止、更新
+    - ログの確認と DB のバックアップ
 
 ### 2. 開発ガイド (Development)
 Bot の機能追加や修正を行うためのガイドラインです。
@@ -30,6 +36,9 @@ Bot の機能追加や修正を行うためのガイドラインです。
 - **[ワークフロー (Workflows)](development/workflows.md)**
     - テストの実行 (`bun test`)
     - Lint と Format (`bun lint`, `bun format`)
+    - コミットメッセージ、ブランチ、リリース
+- **[ログ (Log)](development/log.md)**
+    - ログの種類と絵文字の使い分け
 
 ### 3. 機能仕様書 (Features)
 各機能の詳細仕様です。
@@ -38,6 +47,6 @@ Bot の機能追加や修正を行うためのガイドラインです。
 - **[その他機能 (Misc)](features/misc.md)**
 
 ## 🚀 明確なルール
-- **コミットメッセージ**: わかりやすい日本語または英語で記述してください。
-- **Lint/Format**: コミット前に必ず `bun lint-fix` と `bun format` を実行してください。
+- **コミットメッセージ**: [Conventional Commits](development/workflows.md#コミットメッセージ) の形で、日本語または英語で書いてください。
+- **Lint/Format**: コミット前に必ず `bun format` と `bun lint-fix` を実行してください。
 - **ドキュメント更新**: 機能を追加・変更した場合は、必ず対応するドキュメントも更新してください。

@@ -21,28 +21,33 @@
    `src/features/misc/commands/my-command.ts` を作成します。
 
    ```typescript
-   import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
-   import type { Command } from "../types"; // または "../../core/types"
+   import {
+       type ChatInputCommandInteraction,
+       SlashCommandBuilder,
+   } from "discord.js";
 
-   export const myCommand: Command = {
-       data: new SlashCommandBuilder()
-           .setName("mycommand")
-           .setDescription("サンプルのコマンドです"),
+   const data = new SlashCommandBuilder()
+       .setName("mycommand")
+       .setDescription("サンプルのコマンドです");
 
-       async execute(interaction: ChatInputCommandInteraction) {
-           await interaction.reply("Hello!");
-       },
-   };
+   async function execute(interaction: ChatInputCommandInteraction) {
+       await interaction.reply("Hello!");
+   }
+
+   export default { data, execute };
    ```
 
 2. **機能への登録**
-   `src/features/misc/index.ts` の `commands` に作ったコマンドを加えます。
+   `src/features/misc/index.ts` で作ったコマンドを import し、`commands` に加えます。
    フォルダを走査して自動で読み込む仕組みはないので、加えないと登録されません。
 
 3. **デプロイ**
    ```bash
    bun run deploy --guild  # 開発用（即反映）
    ```
+
+4. **ドキュメントの更新**
+   `docs/features/misc.md` に使い方を書き、`README.md` の一覧に加えます。
 
 ## 実装手順 (Featureの場合)
 
@@ -54,7 +59,8 @@
    ```
    src/features/new-feature/
    ├── commands/      # Slash Command
-   ├── handlers/      # Button/Modal Handler
+   ├── subcommands/   # サブコマンド (必要なとき)
+   ├── handlers/      # Button/Modal/Select Handler
    ├── services/      # ロジック
    ├── components/    # UIコンポーネント (Embed, Button, Modal)
    ├── utils/         # 機能固有のユーティリティ
@@ -64,9 +70,12 @@
    ```
 
 3. **実装**
-   Miscと同様に `Command` インターフェースを実装したファイルを `commands/` に配置します。
+   `Command` インターフェース（`@core/types`）を実装したファイルを `commands/` に配置します。
    サービスや DB を使うコマンドとハンドラーは、依存を引数で受け取る関数にします。
 
 4. **機能の登録**
    `index.ts` に `Feature` を返す関数を作り、`src/features/index.ts` の `createFeatures` に加えます。
    イベントリスナーやタイマーは `start(client)` で始め、`stop()` で止めます。
+
+5. **デプロイとドキュメントの更新**
+   Misc と同じようにコマンドを登録し、`docs/features/` に仕様書を加えます。
