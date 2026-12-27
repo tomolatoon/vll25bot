@@ -5,9 +5,9 @@ vll25bot のデータベース設計とスキーマ定義について説明し�
 ## 概要
 
 - **データベース**: SQLite (bun:sqlite)
-- **ファイルパス**: `data/reminders.db`
+- **ファイルパス**: 環境変数 `DATABASE_PATH`（既定値は `reminders.db`）
 - **パターン**: Repository Pattern
-- **マイグレーション**: 自動マイグレーション（起動時に実行）
+- **マイグレーション**: `openDatabase()` が開くときに適用する（`PRAGMA user_version` でスキーマのバージョンを管理する）
 
 ## スキーマ定義
 
@@ -26,7 +26,11 @@ CREATE TABLE IF NOT EXISTS reminders (
     guildId TEXT NOT NULL,
     replyMessageId TEXT,
     replyChannelId TEXT,
-    version INTEGER NOT NULL DEFAULT 0
+    version INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    nextAttemptAt INTEGER,
+    lastError TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_remindAt ON reminders(remindAt);
@@ -46,6 +50,10 @@ CREATE INDEX IF NOT EXISTS idx_remindAt ON reminders(remindAt);
 | replyMessageId | TEXT | NULL | リマインダー作成時の返信メッセージID |
 | replyChannelId | TEXT | NULL | リマインダー作成時の返信チャンネルID |
 | version | INTEGER | NOT NULL | 楽観的ロック用のバージョン番号（デフォルト: 0） |
+| status | TEXT | NOT NULL | 配信の状態（`pending`、`sending`、`failed`） |
+| attempts | INTEGER | NOT NULL | 送信に失敗した回数 |
+| nextAttemptAt | INTEGER | NULL | 再送する日時。NULL なら `remindAt` に送る |
+| lastError | TEXT | NULL | 最後の失敗の理由（利用者に見せる文） |
 
 #### インデックス
 
@@ -69,50 +77,82 @@ export interface Reminder {
     replyMessageId?: string | null;
     replyChannelId?: string | null;
     version: number;           // 楽観的ロック用
+    status: ReminderStatus;    // "pending" | "sending" | "failed"
+    attempts: number;
+    nextAttemptAt: number | null;
+    lastError: string | null;
 }
 
-// リマインダー作成時のデータ型（id, createdAt は自動生成）
-export type ReminderData = Omit<Reminder, "id" | "createdAt">;
-
-// リマインダー検索フィルター
-export interface FilterOptions {
-    channelId?: string;
-    guildId?: string;
-    minRemindAt?: number;
-    maxRemindAt?: number;
-}
+// リマインダー作成時のデータ型（id, createdAt と配信の状態を除く）
+export type ReminderData = Omit<
+    Reminder,
+    "id" | "createdAt" | "status" | "attempts" | "nextAttemptAt" | "lastError"
+>;
 ```
 
 ## マイグレーション
 
-データベースのスキーマ変更は、起動時に自動的に適用されます。
+データベースのスキーマ変更は、`openDatabase(path)` が DB を開くときに適用されます。
 
-**ファイル**: `src/db/client.ts`
+**ファイル**: `src/db/migrations.ts`（一覧と適用）、`src/db/client.ts`（`openDatabase`）
 
-### マイグレーション履歴
+### マイグレーション一覧
 
-#### 1. replyMessageId, replyChannelId カラムの追加 (v2.0.0)
-```typescript
-private migrateAddReplyMessageColumns() {
-    // replyMessageId, replyChannelId カラムを追加
-    // 既存のテーブルにカラムが存在しない場合のみ実行
-}
-```
-
-#### 2. version カラムの追加 (v2.1.0 - Phase 2)
-```typescript
-private migrateAddVersionColumn() {
-    // version カラムを追加（楽観的ロック用）
-    // 既存のレコードは version = 0 で初期化
-}
-```
+| バージョン | 内容 |
+|----|------|
+| 1 | `reminders` テーブルを作る。古い形の DB では足りない列（`replyMessageId`、`replyChannelId`、`version`）を足す。`idx_remindAt` を作る |
+| 2 | 配信の状態を表す列（`status`、`attempts`、`nextAttemptAt`、`lastError`）を足す |
 
 ### マイグレーションの仕組み
 
-1. Bot起動時に `DatabaseClient.init()` が実行される
-2. `PRAGMA table_info(reminders)` でテーブル構造を確認
-3. 必要なカラムが存在しない場合、`ALTER TABLE` で追加
-4. マイグレーション完了のログを出力
+1. `PRAGMA user_version` で DB のスキーマのバージョンを読む
+2. それより新しいマイグレーションを1件ずつ、トランザクションの中で適用し、`user_version` を進める
+3. 失敗したマイグレーションは取り消され、例外を投げて起動を止める（それより前に成功した分は残る）
+4. 中身のある既存のファイルに適用するときは、適用の前に `VACUUM INTO` で `${path}.v${適用前のバージョン}.bak` にバックアップを作る。同じ名前のファイルがあれば時刻を付ける
+
+### マイグレーションの追加
+
+`MIGRATIONS` の末尾に、`version` を1つ増やした `Migration` を足します。適用済みの項目は書き換えません。
+
+### 前のバージョンに戻すとき
+
+配信の状態の列がないバージョンに戻すときは、起動する前に `failed` の行を削除してください。前のバージョンは `status` を見ないので、失敗したリマインダーを起動の直後に送信します。
+
+```sql
+DELETE FROM reminders WHERE status = 'failed';
+```
+
+## 配信の状態
+
+```
+pending ──期限が来た──▶ sending ──成功──▶ 行を削除
+   ▲                      │
+   ├──一時的な失敗────────┤
+   │                      └─恒久的な失敗、または再送の上限──▶ failed
+   └──────────────日時を指定して編集───────────────────────────┘
+```
+
+状態を変えるのは次の処理だけです。
+
+| 処理 | Repository のメソッド |
+| --- | --- |
+| 期限が来た行を取得する | `claimDue(now)` |
+| 再送を予約する | `markRetry(id, nextAttemptAt, error)` |
+| 送信をあきらめる | `markFailed(id, error)` |
+| 起動時に、送信中のまま残った行を戻す | `releaseSending()` |
+| 日時を編集する | `update(id, { remindAt })` |
+
+`claimDue` は1つの `UPDATE ... RETURNING` で行を `sending` に変えて取得するので、同じ行を2回取得することはありません。
+
+## 一覧の取得
+
+一覧では、閲覧者が見られるものだけを SQL で絞り込み、1ページ分を取得します。
+
+1. `findOthersChannelIds()` で、ほかの人が登録したリマインダーの送信先を重複なく取得する
+2. 閲覧者が `ViewChannel` を持つチャンネルだけを残す
+3. 残ったチャンネルの ID を条件に渡し、`count()` と `findPage()` を実行する
+
+本人が登録したものは、送信先にかかわらず含めます。同じ日時のものは ID の順に並べるので、ページの間で重複も抜けも起きません。
 
 ## Repository Pattern
 
@@ -122,37 +162,45 @@ private migrateAddVersionColumn() {
 
 ### 主要メソッド
 
+メソッドはすべて同期関数です（`bun:sqlite` のトランザクションの中で使えるようにするため）。
+
 ```typescript
 class ReminderRepository {
     // リマインダーを作成（id, createdAt, version は自動設定）
-    async create(data: ReminderData): Promise<Reminder>
+    create(data: ReminderData): Reminder
 
     // IDでリマインダーを取得
-    async findById(id: string): Promise<Reminder | null>
+    findById(id: string): Reminder | null
 
-    // フィルタ条件でリマインダーを検索
-    async findAll(filter?: FilterOptions): Promise<Reminder[]>
+    // すべてのリマインダーを日時の順に取得
+    findAll(): Reminder[]
+
+    // 一覧の1ページ分と件数を取得（閲覧できるものだけ）
+    findPage(query: ReminderListQuery, page: { order: SortOrder; limit: number; offset: number }): Reminder[]
+    count(query: ReminderListQuery): number
+
+    // ほかの人が登録したリマインダーの送信先を重複なく取得
+    findOthersChannelIds(query): string[]
 
     // リマインダーを更新（楽観的ロックあり）
-    async update(id: string, data: Partial<ReminderData>): Promise<Reminder | null>
+    update(id: string, data: Partial<ReminderData>): Reminder | null
 
     // リマインダーを削除
-    async delete(id: string): Promise<void>
-
-    // フィルタ条件で一括削除
-    async deleteMany(filter: FilterOptions): Promise<void>
+    delete(id: string): void
 }
 ```
 
 ### 使用例
 
 ```typescript
+import { openDatabase } from "@db/client";
 import { ReminderRepository } from "@db/repositories/reminder-repository";
 
-const repository = new ReminderRepository();
+// Bot では src/index.ts で開いた DB を機能の組み立て関数から渡す
+const repository = new ReminderRepository(openDatabase(":memory:"));
 
 // リマインダーを作成
-const reminder = await repository.create({
+const reminder = repository.create({
     channelId: "123456789",
     message: "会議の時間です",
     remindAt: Date.now() + 3600000, // 1時間後
@@ -160,19 +208,16 @@ const reminder = await repository.create({
     guildId: "guild456",
 });
 
-// リマインダーを検索
-const reminders = await repository.findAll({
-    guildId: "guild456",
-    minRemindAt: Date.now(),
-});
+// リマインダーを取得
+const reminders = repository.findAll();
 
 // リマインダーを更新
-await repository.update(reminder.id, {
+repository.update(reminder.id, {
     message: "重要：会議の時間です",
 });
 
 // リマインダーを削除
-await repository.delete(reminder.id);
+repository.delete(reminder.id);
 ```
 
 ## エラーハンドリング
@@ -187,31 +232,13 @@ class DatabaseError extends Error
     - データベース操作の一般的なエラー
 
 // 専用エラークラス
-class NotFoundError extends DatabaseError
-    - レコードが見つからない場合
-
-class ValidationError extends DatabaseError
-    - バリデーションエラー
-
 class ConcurrencyError extends DatabaseError
     - 楽観的ロック競合エラー
 ```
 
-### エラーの使用例
+### エラーの扱い
 
-```typescript
-try {
-    await repository.update(id, updates);
-} catch (error) {
-    if (error instanceof ConcurrencyError) {
-        // 競合エラー: 他のユーザーが更新済み
-        console.log("データが更新されています。再読み込みしてください。");
-    } else if (error instanceof DatabaseError) {
-        // その他のデータベースエラー
-        console.error("データベースエラー:", error.message);
-    }
-}
-```
+`ReminderService.edit()` は `ConcurrencyError` を `conflict` という結果に変えます。それ以外のエラーは catch せずに上げてください。`src/core/client.ts` がログに記録し、操作した本人に知らせます。
 
 ## パフォーマンス最適化
 
@@ -222,16 +249,14 @@ try {
 ### クエリ最適化
 
 - `update()` メソッドは更新後のオブジェクトを返すため、再取得のクエリが不要
-- フィルタ検索では WHERE 句でインデックスを活用
+- 一覧は件数と1ページ分だけを SQL で取得し、すべての行を読み込まない
 
 ### トランザクション
 
 複数の操作を原子的に実行する場合は、トランザクションを使用します。
 
 ```typescript
-import { db } from "@db/client";
-
-db.transaction(() => {
+repository.transaction(() => {
     // この中の全操作が成功するか、全て失敗するかのいずれか
     repository.update(id1, { ... });
     repository.update(id2, { ... });
@@ -244,4 +269,4 @@ db.transaction(() => {
 
 - [トランザクションと楽観的ロック](transaction-and-locking.md)
 - [ディレクトリ構成](structure.md)
-- [アーキテクチャルール](rules.md)
+- [開発の規約](rules.md)

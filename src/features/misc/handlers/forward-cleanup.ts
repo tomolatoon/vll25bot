@@ -5,7 +5,7 @@
  * そのメッセージを削除する機能を提供する
  */
 
-import { logger } from "@utils/logger";
+import { logger } from "@lib/logger";
 import {
     type Client,
     DiscordAPIError,

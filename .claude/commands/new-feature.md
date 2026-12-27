@@ -7,6 +7,6 @@
 5. `handlers/` にインタラクションハンドラーを実装する（`idPrefix` は必ず定数を使用）
 6. ドメインロジックが必要な場合は `services/` に実装する
 7. `components/` に UI ビルダー（Embed, ActionRow, Modal）を実装する（カスタムIDは定数を使用）
-8. イベントリスナーが必要な場合は `setup.ts` を作成する（`default export` の関数）
+8. `index.ts` に `Feature` を返す関数を作り、`src/features/index.ts` の一覧に加える（依存は引数で受け取る。イベントリスナーは `start` で登録し、`stop` で外す）
 9. `/finish` を実行する（format → lint-fix → test）
 10. `README.md` に新機能を反映する

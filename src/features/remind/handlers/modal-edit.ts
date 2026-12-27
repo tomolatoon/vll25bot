@@ -1,60 +1,95 @@
 import type { ModalHandler } from "@core/types";
-import { ConcurrencyError } from "@db/errors";
-import { MessageFlags, type ModalSubmitInteraction } from "discord.js";
+import { MessageFlags } from "discord.js";
 import { buildUpdateResponseEmbed } from "../components/embeds";
+import { describeFailure } from "../components/failures";
 import { MODAL_ID_REMIND_EDIT } from "../constants";
-import { reminderService } from "../services/reminder-service";
-import {
-    buildChangesArray,
-    validateDateTimeInput,
-    validateReminderForUpdate,
-} from "../utils/validation";
+import type { RemindDeps } from "../types";
+import { actorOf } from "../utils/actor";
+import { validateDestination } from "../utils/destination";
+import { buildChangesArray, validateDateTimeInput } from "../utils/validation";
 
-const editModalHandler: ModalHandler = {
-    idPrefix: MODAL_ID_REMIND_EDIT,
-    type: "MODAL",
-    async execute(interaction: ModalSubmitInteraction) {
-        const [, reminderId] = interaction.customId.split(":");
-        if (!reminderId) return;
+/** customId に入れた version の形。古いモーダルにはない */
+const VERSION_PATTERN = /^\d+$/;
 
-        const newMessage = interaction.fields.getTextInputValue("message");
-        const datetimeStr = interaction.fields.getTextInputValue("datetime");
+export function createEditModalHandler(deps: RemindDeps): ModalHandler {
+    const { reminderService } = deps;
+    return {
+        idPrefix: MODAL_ID_REMIND_EDIT,
+        type: "MODAL",
+        async execute(interaction, args) {
+            const [reminderId, version] = args;
+            if (!reminderId || !interaction.inCachedGuild()) return;
 
-        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            const newMessage = interaction.fields.getTextInputValue("message");
+            const datetimeStr =
+                interaction.fields.getTextInputValue("datetime");
 
-        // 所有権確認（元のデータ取得も兼ねる）
-        const ownerValidation = await validateReminderForUpdate(
-            reminderId,
-            interaction.user.id,
-        );
-        if (!ownerValidation.success) {
-            await interaction.editReply({
-                content: `❌ ${ownerValidation.error}`,
-            });
-            return;
-        }
-        const original = ownerValidation.reminder;
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-        // 日時検証
-        const dateValidation = validateDateTimeInput(datetimeStr || undefined);
-        if (!dateValidation.success) {
-            await interaction.editReply({
-                content: `❌ ${dateValidation.error}`,
-            });
-            return;
-        }
-
-        try {
-            // 更新
-            const updated = await reminderService.update(reminderId, {
-                message: newMessage,
-                remindAt: dateValidation.date?.getTime(),
-            });
-
-            if (!updated) {
+            if (!version || !VERSION_PATTERN.test(version)) {
                 await interaction.editReply({
                     content:
-                        "❌ リマインダーの更新に失敗しました（見つからないか、権限がありません）。",
+                        "❌ この編集画面は古いため使えません。「編集」ボタンから開き直してください。",
+                });
+                return;
+            }
+
+            const actor = actorOf(interaction);
+            const expectedVersion = Number.parseInt(version, 10);
+            const found = reminderService.getEditable(
+                actor,
+                reminderId,
+                expectedVersion,
+            );
+            if (!found.ok) {
+                await interaction.editReply({
+                    content: `❌ ${describeFailure(found.reason)}`,
+                });
+                return;
+            }
+            const original = found.value;
+
+            // 本文を変えるときは、現在の送信先で送れる内容かを確認する
+            if (newMessage !== original.message) {
+                const destination = await validateDestination({
+                    guild: interaction.guild,
+                    member: interaction.member,
+                    channelId: original.channelId,
+                    message: newMessage,
+                });
+                if (!destination.success) {
+                    await interaction.editReply({
+                        content: `❌ ${destination.error}`,
+                    });
+                    return;
+                }
+            }
+
+            // 日時検証
+            const dateValidation = validateDateTimeInput(
+                datetimeStr || undefined,
+            );
+            if (!dateValidation.success) {
+                await interaction.editReply({
+                    content: `❌ ${dateValidation.error}`,
+                });
+                return;
+            }
+
+            // 更新
+            const result = await reminderService.edit(
+                actor,
+                reminderId,
+                {
+                    message: newMessage,
+                    remindAt: dateValidation.date?.getTime(),
+                },
+                expectedVersion,
+            );
+
+            if (!result.ok) {
+                await interaction.editReply({
+                    content: `❌ ${describeFailure(result.reason)}`,
                 });
                 return;
             }
@@ -70,29 +105,14 @@ const editModalHandler: ModalHandler = {
                         : undefined,
             });
 
-            // 元のメッセージを更新（ID表示など）
-            await reminderService.updateOriginalMessageAsEdited(updated);
-
-            const responseEmbed = buildUpdateResponseEmbed(updated, changes);
+            const responseEmbed = buildUpdateResponseEmbed(
+                result.value,
+                changes,
+            );
 
             await interaction.editReply({
                 embeds: [responseEmbed],
             });
-        } catch (error) {
-            // 楽観的ロック競合エラー
-            if (error instanceof ConcurrencyError) {
-                await interaction.editReply({
-                    content:
-                        "⚠️ このリマインダーは他のユーザーによって更新されました。\n最新のデータを確認してから再度編集してください。",
-                });
-                return;
-            }
-            // その他のエラー
-            await interaction.editReply({
-                content: "❌ 予期しないエラーが発生しました。",
-            });
-        }
-    },
-};
-
-export default editModalHandler;
+        },
+    };
+}

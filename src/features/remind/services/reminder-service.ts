@@ -1,375 +1,235 @@
+/**
+ * reminder-service.ts - リマインダーの登録、編集、解除、参照
+ */
 import { ConcurrencyError } from "@db/errors";
-import { ReminderRepository } from "@db/repositories/reminder-repository";
-import type { Reminder, ReminderData } from "@db/types";
-import { logger } from "@utils/logger";
+import type { ReminderRepository } from "@db/repositories/reminder-repository";
+import type { Reminder, ReminderListQuery, SortOrder } from "@db/types";
+import { formatDateTime } from "@lib/format-date";
+import { logger } from "@lib/logger";
+import { REMINDERS_PER_PAGE, REMINDER_MESSAGE_MAX_LENGTH } from "../constants";
 import type {
-    ActionRowBuilder,
-    Client,
-    EmbedBuilder,
-    MessageActionRowComponentBuilder,
-    TextChannel,
-} from "discord.js";
-import {
-    buildCancelledButtons,
-    buildReminderButtons,
-} from "../components/actions";
-import {
-    buildCancelEmbed,
-    buildExecutedReminderEmbed,
-    buildReminderEmbed,
-} from "../components/embeds";
-import {
-    CHECK_INTERVAL_MS,
-    INITIAL_CHECK_DELAY_MS,
-    SCHEDULE_BUFFER_MS,
-} from "../constants";
+    Actor,
+    Notifier,
+    RemindFailure,
+    ReminderChanges,
+    Result,
+} from "../types";
+import type { ReminderScheduler } from "./scheduler";
 
-export class ReminderService {
-    private static instance: ReminderService;
-    private client: Client | null = null;
-    private checkInterval: ReturnType<typeof setInterval> | null = null;
-    private scheduledTasks = new Map<string, ReturnType<typeof setTimeout>>();
-    private repository: ReminderRepository;
+/** 一覧の1ページ分 */
+export type ReminderPage = {
+    items: Reminder[];
+    /** 0から始まるページ番号 */
+    page: number;
+    totalPages: number;
+};
 
-    private constructor() {
-        this.repository = new ReminderRepository();
-    }
-
-    public static getInstance(): ReminderService {
-        if (!ReminderService.instance) {
-            ReminderService.instance = new ReminderService();
-        }
-        return ReminderService.instance;
-    }
-
-    public setClient(client: Client) {
-        this.client = client;
-        this.startScheduler();
-    }
-
-    private startScheduler() {
-        if (this.checkInterval) clearInterval(this.checkInterval);
-
-        this.checkInterval = setInterval(() => {
-            this.checkReminders();
-        }, CHECK_INTERVAL_MS);
-
-        setTimeout(() => this.checkReminders(), INITIAL_CHECK_DELAY_MS);
-    }
-
-    public async create(
-        channelId: string,
-        message: string,
-        remindAt: Date,
-        createdBy: string,
-        guildId: string,
-        options: { replyMessageId?: string; replyChannelId?: string } = {},
-    ): Promise<Reminder | null> {
-        if (remindAt <= new Date()) return null;
-
-        try {
-            const reminder = await this.repository.create({
-                channelId,
-                message,
-                remindAt: remindAt.getTime(),
-                createdBy,
-                guildId,
-                replyMessageId: options.replyMessageId,
-                replyChannelId: options.replyChannelId,
-                version: 0,
-            });
-
-            logger.info(
-                `⏰ リマインダー作成完了: ${reminder.id} @ ${remindAt.toLocaleString("ja-JP")}`,
-            );
-
-            this.scheduleIfImminent(reminder);
-
-            return reminder;
-        } catch (error) {
-            logger.error("❌ リマインダー作成失敗:", error);
-            return null;
-        }
-    }
-
-    /**
-     * 元のReplyメッセージをembedとcomponentsで更新する
-     */
-    private async updateOriginalMessage(
-        reminder: Reminder,
-        embed: EmbedBuilder,
-        components: ActionRowBuilder<MessageActionRowComponentBuilder>[],
-    ): Promise<void> {
-        if (
-            !this.client ||
-            !reminder.replyMessageId ||
-            !reminder.replyChannelId
-        ) {
-            return;
-        }
-
-        try {
-            const channel = await this.client.channels.fetch(
-                reminder.replyChannelId,
-            );
-            if (channel?.isTextBased()) {
-                const message = await channel.messages.fetch(
-                    reminder.replyMessageId,
-                );
-                await message.edit({ embeds: [embed], components });
-            }
-        } catch (error) {
-            // メッセージが見つからない場合などは無視
-            logger.debug("元メッセージの更新に失敗（無視）:", error);
-        }
-    }
-
-    private async updateOriginalMessageAsCancelled(
-        reminder: Reminder,
-    ): Promise<void> {
-        await this.updateOriginalMessage(reminder, buildCancelEmbed(reminder), [
-            buildCancelledButtons(reminder.id),
-        ]);
-    }
-
-    /**
-     * スケジュールタスクをクリアする
-     * @param id - リマインダーID
-     */
-    private clearScheduledTask(id: string): void {
-        const timer = this.scheduledTasks.get(id);
-        if (timer) {
-            clearTimeout(timer);
-            this.scheduledTasks.delete(id);
-        }
-    }
-
-    public async update(
-        id: string,
-        updates: Partial<ReminderData>,
-    ): Promise<Reminder | null> {
-        try {
-            const existing = await this.repository.findById(id);
-            if (!existing) return null;
-
-            // remindAtを更新する場合、過去の日時でないか検証
-            if (updates.remindAt && updates.remindAt <= Date.now()) {
-                logger.error("❌ 過去の日時には更新できません");
-                return null;
-            }
-
-            // 既存のスケジュールタスクをクリア
-            this.clearScheduledTask(id);
-
-            // 更新を実行（更新後のオブジェクトが返される）
-            const updated = await this.repository.update(id, updates);
-            if (!updated) return null;
-
-            // 再スケジュール
-            if (updates.remindAt) {
-                this.scheduleIfImminent(updated);
-                logger.info(
-                    `✏️ リマインダー更新: ${id} @ ${new Date(updated.remindAt).toLocaleString("ja-JP")}`,
-                );
-            }
-
-            return updated;
-        } catch (error) {
-            // 楽観的ロック競合エラーは呼び出し元で処理するため再スロー
-            if (error instanceof ConcurrencyError) {
-                logger.warn(`⚠️ 競合検出: ${id} - ${error.message}`);
-                throw error;
-            }
-            logger.error("❌ リマインダー更新失敗:", error);
-            return null;
-        }
-    }
-
-    public async cancel(
-        id: string,
-        userId: string,
-        guildId?: string,
-    ): Promise<
-        | { success: true; reminder: Reminder }
-        | { success: false; reason: string }
-    > {
-        try {
-            const reminder = await this.repository.findById(id);
-            if (!reminder) return { success: false, reason: "not_found" };
-
-            if (guildId && reminder.guildId !== guildId) {
-                return { success: false, reason: "wrong_guild" };
-            }
-            if (reminder.createdBy !== userId) {
-                return { success: false, reason: "not_owner" };
-            }
-
-            // メモリから削除
-            this.clearScheduledTask(id);
-
-            await this.repository.delete(id);
-            logger.info(`🗑️ リマインダー削除: ${id}`);
-
-            // 元のメッセージを「キャンセル済み」に更新
-            await this.updateOriginalMessageAsCancelled(reminder);
-
-            return { success: true, reminder };
-        } catch (error) {
-            if (error instanceof ConcurrencyError) {
-                logger.warn(`⚠️ キャンセル競合検出: ${id} - ${error.message}`);
-                return { success: false, reason: "conflict" };
-            }
-            logger.error("❌ リマインダー解除失敗:", error);
-            return { success: false, reason: "error" };
-        }
-    }
-
-    // 強制キャンセル（管理者やタスク完了時など）
-    private async forceCancel(id: string) {
-        this.clearScheduledTask(id);
-        await this.repository.delete(id);
-    }
-
-    /**
-     * リマインダーを削除する（権限チェックなどは呼び出し元で行うこと）
-     */
-    public async delete(id: string): Promise<void> {
-        const reminder = await this.repository.findById(id);
-        if (!reminder) {
-            logger.debug(
-                `削除対象のリマインダーが見つかりません（既に削除済みの可能性）: ${id}`,
-            );
-        }
-        await this.forceCancel(id);
-        logger.info(`🗑️ リマインダーを削除しました: ${id}`);
-
-        // 元のメッセージを「キャンセル済み」に更新
-        if (reminder) {
-            await this.updateOriginalMessageAsCancelled(reminder);
-        }
-    }
-
-    private async checkReminders() {
-        const now = Date.now();
-        const threshold = now + CHECK_INTERVAL_MS + SCHEDULE_BUFFER_MS;
-
-        try {
-            const tasks = await this.repository.findAll({
-                maxRemindAt: threshold,
-            });
-
-            let scheduledCount = 0;
-            for (const task of tasks) {
-                if (this.scheduledTasks.has(task.id)) continue;
-                this.scheduleTask(task);
-                scheduledCount++;
-            }
-
-            if (scheduledCount > 0) {
-                logger.info(
-                    `🔄 メモリに ${scheduledCount} 件のリマインダーをスケジュールしました`,
-                );
-            }
-        } catch (error) {
-            logger.error("❌ リマインダーチェックエラー:", error);
-        }
-    }
-
-    private scheduleIfImminent(reminder: Reminder) {
-        const now = Date.now();
-        if (reminder.remindAt <= now + CHECK_INTERVAL_MS + SCHEDULE_BUFFER_MS) {
-            this.scheduleTask(reminder);
-        }
-    }
-    public async updateOriginalMessageAsEdited(
-        reminder: Reminder,
-    ): Promise<void> {
-        await this.updateOriginalMessage(
-            reminder,
-            buildReminderEmbed(reminder),
-            [buildReminderButtons(reminder.id)],
-        );
-    }
-
-    private scheduleTask(reminder: Reminder) {
-        this.clearScheduledTask(reminder.id);
-
-        const now = Date.now();
-        const delay = Math.max(0, reminder.remindAt - now);
-
-        const timer = setTimeout(() => {
-            this.scheduledTasks.delete(reminder.id);
-            this.execute(reminder);
-        }, delay);
-
-        this.scheduledTasks.set(reminder.id, timer);
-    }
-
-    private async execute(reminder: Reminder) {
-        if (!this.client) {
-            logger.error("❌ Discord Clientが設定されていません");
-            return;
-        }
-
-        // 再取得して、存在し変更されていないことを確認
-        const fresh = await this.repository.findById(reminder.id);
-        if (!fresh) {
-            logger.warn(
-                `⚠️ リマインダー ${reminder.id} が見つかりません (削除済み?)`,
-            );
-            return;
-        }
-
-        try {
-            const channel = (await this.client.channels.fetch(
-                fresh.channelId,
-            )) as TextChannel | null;
-            if (channel) {
-                await channel.send(fresh.message);
-                logger.info(
-                    `📤 リマインダー送信: ${fresh.id} -> #${channel.name}`,
-                );
-
-                // 元のメッセージを更新
-                if (fresh.replyMessageId && fresh.replyChannelId) {
-                    try {
-                        const replyChannel = (await this.client.channels.fetch(
-                            fresh.replyChannelId,
-                        )) as TextChannel | null;
-                        if (replyChannel) {
-                            const replyMessage =
-                                await replyChannel.messages.fetch(
-                                    fresh.replyMessageId,
-                                );
-                            await replyMessage.edit({
-                                embeds: [buildExecutedReminderEmbed(fresh)],
-                                components: [],
-                            });
-                        }
-                    } catch (ignore) {
-                        // 元メッセージが見つからない、権限がないなどの場合は無視
-                    }
-                }
-            } else {
-                logger.error(
-                    `❌ チャンネルが見つかりません: ${fresh.channelId}`,
-                );
-            }
-        } catch (error) {
-            logger.error(`❌ 送信エラー (${fresh.id}):`, error);
-        }
-
-        // 実行後にDBから削除
-        await this.forceCancel(fresh.id);
-    }
-
-    public async getReminderById(id: string): Promise<Reminder | null> {
-        return this.repository.findById(id);
-    }
-
-    public async getByGuild(guildId: string): Promise<Reminder[]> {
-        return this.repository.findAll({ guildId });
-    }
+function succeed<T>(value: T): Result<T> {
+    return { ok: true, value };
 }
 
-export const reminderService = ReminderService.getInstance();
+function refuse(reason: RemindFailure): { ok: false; reason: RemindFailure } {
+    return { ok: false, reason };
+}
+
+/**
+ * リマインダーの操作
+ *
+ * 想定内の失敗は理由を持つ結果で返し、DB の障害など想定外の失敗は例外のまま上げる。
+ *
+ * 状態を確かめてから DB を更新するまでの間に await を挟まない。
+ * 挟むと、その間にスケジューラが送信を始めることがあるため。
+ */
+export class ReminderService {
+    constructor(
+        private readonly repository: ReminderRepository,
+        private readonly notifier: Notifier,
+        private readonly scheduler: Pick<ReminderScheduler, "wake">,
+    ) {}
+
+    /**
+     * 登録する
+     * @precondition 送信先の権限を確認済みである
+     * @postcondition 過去の日時か、上限を超える本文なら断る
+     */
+    create(input: {
+        actor: Actor;
+        channelId: string;
+        message: string;
+        remindAt: number;
+    }): Result<Reminder> {
+        const { actor, channelId, message, remindAt } = input;
+        if (remindAt <= Date.now()) return refuse("past_datetime");
+        if (message.length > REMINDER_MESSAGE_MAX_LENGTH) {
+            return refuse("message_too_long");
+        }
+
+        const reminder = this.repository.create({
+            channelId,
+            message,
+            remindAt,
+            createdBy: actor.userId,
+            guildId: actor.guildId,
+            version: 0,
+        });
+        logger.info(
+            `⏰ リマインダー作成完了: ${reminder.id} @ ${formatDateTime(remindAt)}`,
+        );
+        this.scheduler.wake();
+        return succeed(reminder);
+    }
+
+    /**
+     * 登録メッセージの場所を保存する
+     * @precondition reminder は create で登録したものである
+     * @postcondition 保存する前に送信が終わっていれば、登録メッセージをその結果の表示にする
+     */
+    async attachReply(
+        reminder: Reminder,
+        replyMessageId: string,
+        replyChannelId: string,
+    ): Promise<void> {
+        const current = this.repository.attachReply(
+            reminder.id,
+            replyMessageId,
+            replyChannelId,
+        );
+        if (current?.status === "failed") {
+            await this.notifier.showFailed(current);
+        } else if (!current && reminder.remindAt <= Date.now()) {
+            // 期限の前に行がなくなっていれば解除されているので、送信済みとは表示しない
+            await this.notifier.showSent({
+                ...reminder,
+                replyMessageId,
+                replyChannelId,
+            });
+        }
+    }
+
+    /**
+     * 1件を取得する
+     * @postcondition 送信先を閲覧できるかは確かめない。表示する側が確かめる
+     */
+    get(actor: Actor, id: string): Result<Reminder> {
+        const reminder = this.repository.findById(id);
+        if (!reminder) return refuse("not_found");
+        if (reminder.guildId !== actor.guildId) return refuse("wrong_guild");
+        return succeed(reminder);
+    }
+
+    /**
+     * 編集か解除の対象を取得する
+     * @postcondition 登録者本人が、同じサーバーで、送信中でないものを操作するときだけ成功する
+     *   expectedVersion を渡すと、そのあとに内容が変わっていれば conflict で断る
+     */
+    getEditable(
+        actor: Actor,
+        id: string,
+        expectedVersion?: number,
+    ): Result<Reminder> {
+        const found = this.get(actor, id);
+        if (!found.ok) return found;
+        if (found.value.createdBy !== actor.userId) return refuse("not_owner");
+        if (found.value.status === "sending") return refuse("sending");
+        if (
+            expectedVersion !== undefined &&
+            found.value.version !== expectedVersion
+        ) {
+            return refuse("conflict");
+        }
+        return found;
+    }
+
+    /**
+     * 編集し、登録メッセージの表示を更新する
+     * @param expectedVersion 編集画面を開いた時点の version。省略すると照合しない
+     * @precondition 本文か送信先を変えるなら、送信先の権限を確認済みである
+     * @postcondition 断ったときは何も変えない
+     */
+    async edit(
+        actor: Actor,
+        id: string,
+        changes: ReminderChanges,
+        expectedVersion?: number,
+    ): Promise<Result<Reminder>> {
+        const found = this.getEditable(actor, id, expectedVersion);
+        if (!found.ok) return found;
+        const existing = found.value;
+
+        if (changes.remindAt === undefined) {
+            if (existing.status === "failed") {
+                return refuse("datetime_required");
+            }
+        } else if (changes.remindAt <= Date.now()) {
+            return refuse("past_datetime");
+        }
+        // 以前のバージョンで登録した長い本文は、日時だけを変えても必ず失敗する
+        const message = changes.message ?? existing.message;
+        if (message.length > REMINDER_MESSAGE_MAX_LENGTH) {
+            return refuse("message_too_long");
+        }
+
+        const updated = this.tryUpdate(id, changes);
+        if (!updated.ok) return updated;
+        logger.info(
+            `✏️ リマインダー更新: ${id} @ ${formatDateTime(updated.value.remindAt)}`,
+        );
+        this.scheduler.wake();
+
+        await this.notifier.showRegistered(updated.value);
+        return updated;
+    }
+
+    /**
+     * 解除し、登録メッセージの表示を更新する
+     * @postcondition 断ったときは何も変えない
+     */
+    async cancel(actor: Actor, id: string): Promise<Result<Reminder>> {
+        const found = this.getEditable(actor, id);
+        if (!found.ok) return found;
+
+        this.repository.delete(id);
+        logger.info(`🗑️ リマインダーを解除しました: ${id}`);
+        this.scheduler.wake();
+
+        await this.notifier.showCancelled(found.value);
+        return found;
+    }
+
+    /** 閲覧者以外が登録したリマインダーの送信先。閲覧できるかを調べるために使う */
+    listOthersChannelIds(
+        query: Omit<ReminderListQuery, "viewableChannelIds">,
+    ): string[] {
+        return this.repository.findOthersChannelIds(query);
+    }
+
+    /**
+     * 条件に合う1ページ分を取得する
+     * @postcondition page は範囲の中に丸める。1件もなければ、0ページ目で全1ページとする
+     */
+    list(
+        query: ReminderListQuery & { order: SortOrder; page: number },
+    ): ReminderPage {
+        const totalPages = Math.max(
+            1,
+            Math.ceil(this.repository.count(query) / REMINDERS_PER_PAGE),
+        );
+        const page = Math.min(Math.max(query.page, 0), totalPages - 1);
+        const items = this.repository.findPage(query, {
+            order: query.order,
+            limit: REMINDERS_PER_PAGE,
+            offset: page * REMINDERS_PER_PAGE,
+        });
+        return { items, page, totalPages };
+    }
+
+    private tryUpdate(id: string, changes: ReminderChanges): Result<Reminder> {
+        try {
+            const updated = this.repository.update(id, changes);
+            return updated ? succeed(updated) : refuse("not_found");
+        } catch (error) {
+            if (error instanceof ConcurrencyError) return refuse("conflict");
+            throw error;
+        }
+    }
+}

@@ -1,18 +1,15 @@
+import { parseCustomId } from "@core/custom-id";
 import type {
     ButtonHandler,
     Command,
+    Feature,
     ModalHandler,
     SelectMenuHandler,
 } from "@core/types";
-import { logger } from "@utils/logger";
-import { type Client, Collection } from "discord.js";
+import { Collection } from "discord.js";
 
-/**
- * フィーチャーのセットアップ関数の型
- * @precondition client が ready 状態であること
- * @postcondition フィーチャー固有の初期化処理が完了する
- */
-export type FeatureSetup = (client: Client) => Promise<void>;
+/** customId から選んだハンドラーと、分解済みの引数 */
+type Resolved<T> = { handler: T; args: string[] };
 
 export class Registry {
     public readonly commands = new Collection<string, Command>();
@@ -22,103 +19,91 @@ export class Registry {
         SelectMenuHandler
     >();
     public readonly modalHandlers = new Collection<string, ModalHandler>();
-    private readonly setupFns: FeatureSetup[] = [];
-
-    public registerCommand(command: Command) {
-        this.commands.set(command.data.name, command);
-    }
-
-    public registerButtonHandler(handler: ButtonHandler) {
-        this.buttonHandlers.set(handler.idPrefix, handler);
-    }
-
-    public registerSelectMenuHandler(handler: SelectMenuHandler) {
-        this.selectMenuHandlers.set(handler.idPrefix, handler);
-    }
-
-    public registerModalHandler(handler: ModalHandler) {
-        this.modalHandlers.set(handler.idPrefix, handler);
-    }
+    public readonly features: Feature[] = [];
 
     /**
-     * フィーチャーのセットアップ関数を登録する
-     * @param fn - clientReady 時に実行されるセットアップ関数
+     * 機能のコマンドとハンドラーを登録する
+     * @postcondition 機能の一覧の末尾に加わる
+     * @throws コマンド名か、同じ種類のハンドラーの接頭辞がすでに登録されているとき（何も登録しない）
      */
-    public registerSetup(fn: FeatureSetup) {
-        this.setupFns.push(fn);
-    }
+    public registerFeature(feature: Feature): void {
+        const seen = new Set<string>();
+        const assertNew = (
+            key: string,
+            registered: boolean,
+            label: string,
+        ): void => {
+            if (registered || seen.has(key)) {
+                throw new Error(
+                    `${label}「${key}」が重複しています（機能: ${feature.name}）`,
+                );
+            }
+            seen.add(key);
+        };
+        for (const command of feature.commands) {
+            const name = command.data.name;
+            assertNew(`command:${name}`, this.commands.has(name), "コマンド名");
+        }
+        for (const handler of feature.handlers) {
+            const collection = this.collectionOf(handler.type);
+            assertNew(
+                `${handler.type}:${handler.idPrefix}`,
+                collection.has(handler.idPrefix),
+                "ハンドラーの接頭辞",
+            );
+        }
 
-    /**
-     * 登録済みの全セットアップ関数を順次実行する
-     * @precondition client が ready 状態であること
-     * @postcondition 全フィーチャーの初期化が完了する
-     */
-    public async runSetups(client: Client): Promise<void> {
-        for (const fn of this.setupFns) {
-            try {
-                await fn(client);
-            } catch (error) {
-                logger.error("❌ フィーチャーセットアップエラー:", error);
-                throw error;
+        for (const command of feature.commands) {
+            this.commands.set(command.data.name, command);
+        }
+        for (const handler of feature.handlers) {
+            if (handler.type === "BUTTON") {
+                this.buttonHandlers.set(handler.idPrefix, handler);
+            } else if (handler.type === "SELECT") {
+                this.selectMenuHandlers.set(handler.idPrefix, handler);
+            } else {
+                this.modalHandlers.set(handler.idPrefix, handler);
             }
         }
+        this.features.push(feature);
+    }
+
+    private collectionOf(
+        type: "BUTTON" | "SELECT" | "MODAL",
+    ): Collection<string, unknown> {
+        if (type === "BUTTON") return this.buttonHandlers;
+        if (type === "SELECT") return this.selectMenuHandlers;
+        return this.modalHandlers;
     }
 
     /**
-     * ハンドラーを解決する汎用メソッド
-     * @param collection - ハンドラーのコレクション
-     * @param customId - カスタムID
-     * @returns ハンドラーと引数、見つからない場合は null
+     * customId の接頭辞が完全に一致するハンドラーを選ぶ
+     * @postcondition 該当するハンドラーがなければ null
      */
-    private resolveHandler<T extends { idPrefix: string }>(
+    private resolveHandler<T>(
         collection: Collection<string, T>,
         customId: string,
-    ): { handler: T; args: string } | null {
-        // "prefix:args" または "prefix" の形式で単純なプレフィックス一致を行う
-        const parts = customId.split(":");
-        const prefix = parts[0];
-        const args = parts.slice(1).join(":");
-
+    ): Resolved<T> | null {
+        const { prefix, args } = parseCustomId(customId);
         const handler = collection.get(prefix);
-        if (handler) {
-            return { handler, args };
-        }
-
-        // フォールバック: 前方一致（最長一致）
-        let bestMatch: T | null = null;
-        let bestLength = 0;
-
-        for (const [key, h] of collection) {
-            if (customId.startsWith(key)) {
-                if (key.length > bestLength) {
-                    bestMatch = h;
-                    bestLength = key.length;
-                }
-            }
-        }
-
-        if (bestMatch) {
-            return { handler: bestMatch, args: customId.slice(bestLength) };
-        }
-
-        return null;
+        return handler ? { handler, args } : null;
     }
 
     public resolveButtonHandler(
         customId: string,
-    ): { handler: ButtonHandler; args: string } | null {
+    ): Resolved<ButtonHandler> | null {
         return this.resolveHandler(this.buttonHandlers, customId);
     }
 
     public resolveModalHandler(
         customId: string,
-    ): { handler: ModalHandler; args: string } | null {
+    ): Resolved<ModalHandler> | null {
         return this.resolveHandler(this.modalHandlers, customId);
     }
 
     public resolveSelectMenuHandler(
         customId: string,
-    ): { handler: SelectMenuHandler; args: string } | null {
+    ): Resolved<SelectMenuHandler> | null {
         return this.resolveHandler(this.selectMenuHandlers, customId);
     }
 }

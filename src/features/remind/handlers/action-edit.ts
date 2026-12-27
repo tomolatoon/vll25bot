@@ -1,36 +1,34 @@
 import type { ButtonHandler } from "@core/types";
-import { type ButtonInteraction, MessageFlags } from "discord.js";
+import { MessageFlags } from "discord.js";
+import { describeFailure } from "../components/failures";
 import { buildEditReminderModal } from "../components/modals";
 import { BUTTON_ID_REMIND_EDIT } from "../constants";
-import { validateReminderForUpdate } from "../utils/validation";
+import type { RemindDeps } from "../types";
+import { actorOf } from "../utils/actor";
 
-export const editHandler: ButtonHandler = {
-    idPrefix: BUTTON_ID_REMIND_EDIT,
-    type: "BUTTON",
-    async execute(interaction: ButtonInteraction) {
-        const [, reminderId] = interaction.customId.split(":");
-        if (!reminderId) return;
+export function createEditHandler(deps: RemindDeps): ButtonHandler {
+    const { reminderService } = deps;
+    return {
+        idPrefix: BUTTON_ID_REMIND_EDIT,
+        type: "BUTTON",
+        async execute(interaction, args) {
+            const [reminderId] = args;
+            if (!reminderId || !interaction.inCachedGuild()) return;
 
-        // バリデーション（所有権確認など）
-        const validation = await validateReminderForUpdate(
-            reminderId,
-            interaction.user.id,
-        );
+            const found = reminderService.getEditable(
+                actorOf(interaction),
+                reminderId,
+            );
+            if (!found.ok) {
+                await interaction.reply({
+                    content: `❌ ${describeFailure(found.reason)}`,
+                    flags: MessageFlags.Ephemeral,
+                });
+                return;
+            }
 
-        if (!validation.success) {
-            await interaction.reply({
-                content: `❌ ${validation.error}`,
-                flags: MessageFlags.Ephemeral,
-            });
-            return;
-        }
-
-        const modal = buildEditReminderModal(
-            reminderId,
-            validation.reminder.message,
-        );
-        await interaction.showModal(modal);
-    },
-};
-
-export default editHandler;
+            const modal = buildEditReminderModal(found.value);
+            await interaction.showModal(modal);
+        },
+    };
+}

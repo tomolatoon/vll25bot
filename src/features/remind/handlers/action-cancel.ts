@@ -1,44 +1,40 @@
 import type { ButtonHandler } from "@core/types";
-import { type ButtonInteraction, MessageFlags } from "discord.js";
+import { MessageFlags } from "discord.js";
 import { buildCancelledButtons } from "../components/actions";
 import { buildCancelEmbed } from "../components/embeds";
+import { describeFailure } from "../components/failures";
 import { BUTTON_ID_REMIND_CANCEL } from "../constants";
-import { reminderService } from "../services/reminder-service";
-import { validateReminderForUpdate } from "../utils/validation";
+import type { RemindDeps } from "../types";
+import { actorOf } from "../utils/actor";
 
-export const cancelHandler: ButtonHandler = {
-    idPrefix: BUTTON_ID_REMIND_CANCEL,
-    type: "BUTTON",
-    async execute(interaction: ButtonInteraction) {
-        const [, reminderId] = interaction.customId.split(":");
-        if (!reminderId) return;
+export function createCancelHandler(deps: RemindDeps): ButtonHandler {
+    const { reminderService } = deps;
+    return {
+        idPrefix: BUTTON_ID_REMIND_CANCEL,
+        type: "BUTTON",
+        async execute(interaction, args) {
+            const [reminderId] = args;
+            if (!reminderId || !interaction.inCachedGuild()) return;
 
-        // 検証
-        const validation = await validateReminderForUpdate(
-            reminderId,
-            interaction.user.id,
-        );
+            // 登録メッセージの更新を待つ間に応答の期限が過ぎないよう、先に保留する
+            await interaction.deferUpdate();
+            const result = await reminderService.cancel(
+                actorOf(interaction),
+                reminderId,
+            );
+            if (!result.ok) {
+                await interaction.followUp({
+                    content: `❌ ${describeFailure(result.reason)}`,
+                    flags: MessageFlags.Ephemeral,
+                });
+                return;
+            }
 
-        if (!validation.success) {
-            await interaction.reply({
-                content: `❌ ${validation.error}`,
-                flags: MessageFlags.Ephemeral,
+            await interaction.editReply({
+                content: "",
+                embeds: [buildCancelEmbed(result.value)],
+                components: [buildCancelledButtons(result.value.id)],
             });
-            return;
-        }
-
-        const reminder = validation.reminder;
-
-        // 削除実行（内部で元のReplyメッセージも「キャンセル済み」に更新される）
-        await reminderService.delete(reminderId);
-
-        // インタラクション元のメッセージを更新
-        await interaction.update({
-            content: "",
-            embeds: [buildCancelEmbed(reminder)],
-            components: [buildCancelledButtons(reminder.id)],
-        });
-    },
-};
-
-export default cancelHandler;
+        },
+    };
+}

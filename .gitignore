@@ -23,5 +23,9 @@ reminders_bkp.json
 reminders.json.migrated
 reminders.db
 reminders.db-journal
+reminders.db-wal
+reminders.db-shm
+# マイグレーション前の DB のバックアップ
+*.bak
 
 tsc-trace/

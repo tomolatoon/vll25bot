@@ -2,7 +2,8 @@ import { z } from "zod";
 
 const envSchema = z.object({
     DISCORD_TOKEN: z.string().min(1, "DISCORD_TOKEN は必須です"),
-    DATABASE_URL: z.string().optional(),
+    /** SQLite のファイルのパス */
+    DATABASE_PATH: z.string().min(1).default("reminders.db"),
     LOG_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
 });
 

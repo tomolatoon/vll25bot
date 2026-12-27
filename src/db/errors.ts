@@ -16,29 +16,6 @@ export class DatabaseError extends Error {
 }
 
 /**
- * レコードが見つからない場合のエラー
- */
-export class NotFoundError extends DatabaseError {
-    constructor(message: string) {
-        super(message);
-        this.name = "NotFoundError";
-    }
-}
-
-/**
- * バリデーションエラー
- */
-export class ValidationError extends DatabaseError {
-    constructor(
-        message: string,
-        public readonly field?: string,
-    ) {
-        super(message);
-        this.name = "ValidationError";
-    }
-}
-
-/**
  * 同時実行制御エラー（楽観的ロック失敗など）
  */
 export class ConcurrencyError extends DatabaseError {

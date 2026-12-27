@@ -8,10 +8,11 @@
     "dev": "bun run --watch src/index.ts",
     "deploy": "bun run src/deploy-commands.ts",
     "clear": "bun run src/clear-commands.ts",
-    "lint": "biome lint ./src",
-    "lint-fix": "biome check --fix --unsafe ./src",
-    "format": "biome format --write ./src",
-    "test": "bun test"
+    "lint": "biome lint ./src ./tests",
+    "lint-fix": "biome check --fix --unsafe ./src ./tests",
+    "format": "biome format --write ./src ./tests",
+    "test": "bun test",
+    "typecheck": "tsc -p ."
   },
   "dependencies": {
     "discord.js": "^14.14.1",
@@ -21,6 +22,7 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@types/bun": "latest",
-    "@types/uuid": "^11.0.0"
+    "@types/uuid": "^11.0.0",
+    "typescript": "5"
   }
 }
