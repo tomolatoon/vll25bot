@@ -72,6 +72,7 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) format:
 
 ### Documentation Maintenance
 
+- **`README.md`**: Update when features or project structure change.
 - **`docs/`**: Update when features or project structure change.
 - **`docs/development/rules.md`**: Update when architectural decisions or coding conventions change. `CLAUDE.md`, `.agent/rules/` and `.github/copilot-instructions.md` only refer to it.
 - **`CLAUDE.md`** and **`.agent/rules/`**: Contain only the project overview and the development workflow. Keep these in sync with each other.

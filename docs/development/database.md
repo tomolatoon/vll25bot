@@ -162,12 +162,15 @@ pending ──期限が来た──▶ sending ──成功──▶ 行を削�
 
 ### 主要メソッド
 
-メソッドはすべて同期関数です（`bun:sqlite` のトランザクションの中で使えるようにするため）。
+メソッドはすべて同期関数です（`bun:sqlite` のトランザクションの中で使えるようにするため）。配信の状態を変えるメソッドは[配信の状態](#配信の状態)を参照してください。
 
 ```typescript
 class ReminderRepository {
-    // リマインダーを作成（id, createdAt, version は自動設定）
-    create(data: ReminderData): Reminder
+    // 複数の操作を1つのトランザクションで実行
+    transaction<T>(fn: () => T): T
+
+    // リマインダーを作成（id と createdAt は省略すると自動で設定。version は必ず0から始まる）
+    create(data: ReminderData & { id?: string; createdAt?: number }): Reminder
 
     // IDでリマインダーを取得
     findById(id: string): Reminder | null
@@ -184,6 +187,12 @@ class ReminderRepository {
 
     // リマインダーを更新（楽観的ロックあり）
     update(id: string, data: Partial<ReminderData>): Reminder | null
+
+    // 登録メッセージの場所を保存（version は変えない）
+    attachReply(id: string, replyMessageId: string, replyChannelId: string): Reminder | null
+
+    // 送信待ちのうち、最も早い期限を取得
+    nextDueAt(): number | null
 
     // リマインダーを削除
     delete(id: string): void
@@ -206,6 +215,7 @@ const reminder = repository.create({
     remindAt: Date.now() + 3600000, // 1時間後
     createdBy: "user123",
     guildId: "guild456",
+    version: 0,
 });
 
 // リマインダーを取得
