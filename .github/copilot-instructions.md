@@ -18,7 +18,7 @@ Discord.js v14 + Bun + TypeScript の Discord Bot。主要機能はリマイン�
 ## 開発ワークフロー
 
 ```bash
-bun run dev          # ホットリロード付き起動
+bun run dev          # ファイルの変更で自動的に再起動
 bun run deploy --guild  # ギルドコマンド登録（即反映）
 bun test             # Bun テストランナー実行
 bun lint-fix         # Biome 自動修正

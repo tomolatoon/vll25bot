@@ -21,19 +21,22 @@
 ### 📚 管理者向け
 
 - [セットアップガイド](docs/operation/setup.md)
+- [運用ガイド (起動・停止・更新)](docs/operation/service.md)
+- [コマンドの登録と削除](docs/operation/command.md)
 
 ### 🛠 開発者向け
 
 管理者向けドキュメントも見ておくとよいでしょう．
 
-- **[CONTRIBUTING](docs/CONTRIBUTING.md)**
-- [開発ガイド (ディレクトリ構成・ルール)](docs/CONTRIBUTING.md)
+- **[開発者ガイド (CONTRIBUTING)](docs/CONTRIBUTING.md)**
+- [ディレクトリ構成](docs/development/structure.md)
+- [開発の規約](docs/development/rules.md)
 - [データベース設計](docs/development/database.md)
 - [トランザクションと楽観的ロック](docs/development/transaction-and-locking.md)
 
 ## バージョン
 
-v2.1.0 (2026/02/15)
+v3.0.0 (2026/12/27)
 
 - [バージョン履歴はこちらから](docs/history.md)
 

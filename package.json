@@ -1,6 +1,6 @@
 {
   "name": "vll25bot",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "description": "Discord Bot for VLL25",
   "type": "module",
   "scripts": {

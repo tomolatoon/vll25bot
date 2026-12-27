@@ -4,7 +4,7 @@ vll25bot におけるトランザクション処理と楽観的ロック（Optim
 
 ## 概要
 
-Phase 2 の実装により、以下の機能が追加されました：
+リマインダーの保存には、次の2つの仕組みを使っています。
 
 - **トランザクション処理**: 複数のDB操作を原子的に実行
 - **楽観的ロック**: 同時更新時の競合検出とデータ整合性の保証
@@ -26,16 +26,16 @@ Phase 2 の実装により、以下の機能が追加されました：
 ```typescript
 export class ReminderRepository {
     /**
-     * トランザクション内で複数のDB操作を実行する
-     * @param fn - トランザクション内で実行する関数
-     * @returns 関数の戻り値
-     * @throws トランザクション内でエラーが発生した場合、ロールバックして例外をスロー
+     * fn をトランザクションの中で実行する
+     * @postcondition fn が投げたら、fn の中の変更をすべて戻して同じ例外を投げる
      */
-    public transaction<T>(fn: () => T): T {
+    transaction<T>(fn: () => T): T {
         return this.db.transaction(fn)();
     }
 }
 ```
+
+`fn` には同期関数だけを渡してください。`await` のあとに実行した更新はトランザクションの外に出てしまい、失敗しても取り消されません。
 
 ### 使用例
 
@@ -60,13 +60,15 @@ try {
         return { reminder1, reminder2 };
     });
 
-    console.log("トランザクション成功:", result);
+    logger.info("✅ トランザクション成功:", result);
 } catch (error) {
-    console.error("トランザクション失敗（ロールバック済み）:", error);
+    logger.error("❌ トランザクション失敗（ロールバック済み）:", error);
 }
 ```
 
-#### 実用例: 複数リマインダーの一括移動
+#### 応用例: 複数リマインダーの一括移動
+
+Bot にこの機能はありません。複数の更新をまとめる書き方の例です。
 
 ```typescript
 function moveRemindersToChannel(
@@ -75,10 +77,9 @@ function moveRemindersToChannel(
     newChannelId: string
 ): number {
     return repository.transaction(() => {
-        const reminders = repository.findAll({
-            guildId,
-            channelId: oldChannelId
-        });
+        const reminders = repository
+            .findAll()
+            .filter((r) => r.guildId === guildId && r.channelId === oldChannelId);
 
         let count = 0;
         for (const reminder of reminders) {
@@ -202,35 +203,7 @@ vll25bot のような Discord Bot では、同じリマインダーを複数ユ�
 
 ### トランザクションのテスト例
 
-```typescript
-test("トランザクション: エラー時にロールバック", () => {
-    const repository = new ReminderRepository(openDatabase(":memory:"));
-
-    // リマインダーを2つ作成
-    const reminder1 = repository.create({ ... });
-    const reminder2 = repository.create({ ... });
-
-    try {
-        repository.transaction(() => {
-            repository.update(reminder1.id, { message: "更新1" });
-
-            // 意図的にエラーを発生させる
-            throw new Error("テストエラー");
-
-            repository.update(reminder2.id, { message: "更新2" });
-        });
-    } catch (error) {
-        // エラーをキャッチ
-    }
-
-    // 両方のリマインダーが元のまま（ロールバックされている）
-    const check1 = repository.findById(reminder1.id);
-    const check2 = repository.findById(reminder2.id);
-
-    expect(check1?.message).not.toBe("更新1");
-    expect(check2?.message).not.toBe("更新2");
-});
-```
+`tests/reminder-repository.test.ts` の「トランザクションの中で投げると、その中の更新が戻る」を参照してください。
 
 ---
 
@@ -252,7 +225,6 @@ test("トランザクション: エラー時にロールバック", () => {
 
 - ✅ 競合は `Result` の `conflict` で受け取り、`describeFailure()` でユーザーに見せる文に変える
 - ✅ エラーメッセージは具体的に（「更新済み」「再読み込みが必要」など）
-- ✅ ログには競合の詳細を記録（デバッグ用）
 
 ---
 
